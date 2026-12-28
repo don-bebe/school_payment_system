@@ -18,5 +18,6 @@ public enum PaymentItemType
     Trip,
     ProjectFee,
     Arrears,        // cross-term arrear payment recorded manually
-    ExtensionFee    // fee for an admin-added extension month on a term
+    ExtensionFee,   // fee for an admin-added extension month on a term
+    GraduationFee   // academic-year fee configured for selected graduating grades
 }

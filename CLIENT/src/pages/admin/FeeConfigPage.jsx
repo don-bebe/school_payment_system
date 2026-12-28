@@ -6,7 +6,7 @@ import {
   faCalendarPlus, faToggleOn, faToggleOff,
 } from '@fortawesome/free-solid-svg-icons';
 import { useAppDispatch, useAppSelector, useToast } from '../../hooks';
-import { fetchActiveYear, fetchTerms, selectActiveYear, selectTerms } from '../../store/slices/academicSlice';
+import { fetchActiveYear, fetchTerms, fetchGrades, selectActiveYear, selectTerms, selectGrades } from '../../store/slices/academicSlice';
 import { feesApi, academicApi } from '../../api/services';
 import { SectionHeader, Card, CardHeader } from '../../components/ui/Card';
 import { Input, FormField, Select } from '../../components/forms/FormControls';
@@ -79,6 +79,85 @@ function AmountSettingCard({ icon, title, subtitle, yearId, getter, setter, fiel
           ✓ Currently: {formatCurrency(current[fieldKey] ?? current.amount ?? current.monthlyAmount ?? 0)}
         </p>
       )}
+    </Card>
+  );
+}
+
+function GraduationFeeCard({ yearId, grades }) {
+  const toast = useToast();
+  const [name, setName] = useState('Graduation Fee');
+  const [amount, setAmount] = useState('');
+  const [gradeIds, setGradeIds] = useState([]);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!yearId) return;
+    try {
+      const response = await feesApi.getGraduation(yearId);
+      const setting = response?.data?.data ?? response?.data;
+      setName(setting.name ?? 'Graduation Fee');
+      setAmount(String(setting.amount ?? ''));
+      setGradeIds(setting.gradeIds ?? []);
+    } catch (error) {
+      if (error?.response?.status === 404) {
+        setName('Graduation Fee');
+        setAmount('');
+        setGradeIds([]);
+      } else {
+        toast.error(error?.response?.data?.message ?? 'Could not load graduation fee settings.');
+      }
+    }
+  }, [yearId, toast]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const toggleGrade = (gradeId) => {
+    setGradeIds(current => current.includes(gradeId)
+      ? current.filter(id => id !== gradeId)
+      : [...current, gradeId]);
+  };
+
+  const save = async () => {
+    const feeAmount = Number(amount);
+    if (!name.trim()) { toast.error('Enter a fee name.'); return; }
+    if (!Number.isFinite(feeAmount) || feeAmount <= 0) { toast.error('Enter a graduation fee greater than zero.'); return; }
+    if (gradeIds.length === 0) { toast.error('Select at least one graduating grade.'); return; }
+    setSaving(true);
+    try {
+      await feesApi.setGraduation({ academicYearId: Number(yearId), name: name.trim(), amount: feeAmount, gradeIds });
+      toast.success('Graduation fee saved.');
+      await load();
+    } catch (error) {
+      toast.error(error?.response?.data?.message ?? 'Failed to save graduation fee.');
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <Card>
+      <CardHeader
+        title="Graduation Fee"
+        subtitle="Configure a named fee for selected graduating grades in this academic year"
+      />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
+        <FormField label="Fee name">
+          <Input value={name} onChange={event => setName(event.target.value)} placeholder="Graduation Fee" />
+        </FormField>
+        <FormField label="Amount (USD)">
+          <Input type="number" min="0.01" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" />
+        </FormField>
+      </div>
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium text-slate-700 mb-2">Grades to charge</legend>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+          {grades.filter(grade => grade.isActive).map(grade => (
+            <label key={grade.id} className="flex items-center gap-2 border border-slate-200 rounded-md px-3 py-2 text-sm text-slate-700">
+              <input type="checkbox" checked={gradeIds.includes(grade.id)} onChange={() => toggleGrade(grade.id)} />
+              {grade.name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <Button className="mt-4" size="sm" icon={faCheck} loading={saving} onClick={save}>Save Graduation Fee</Button>
     </Card>
   );
 }
@@ -819,9 +898,11 @@ export default function FeeConfigPage() {
   const dispatch   = useAppDispatch();
   const activeYear = useAppSelector(selectActiveYear);
   const terms      = useAppSelector(selectTerms);
+  const grades     = useAppSelector(selectGrades);
 
   useEffect(() => {
     dispatch(fetchActiveYear());
+    dispatch(fetchGrades());
   }, [dispatch]);
 
   useEffect(() => {
@@ -871,6 +952,7 @@ export default function FeeConfigPage() {
             subtitle="Grade 6 &amp; 7 — students may start paying in Grade 6 and complete in Grade 7"
             yearId={yearId} getter={feesApi.getProject} setter={feesApi.setProject}
           />
+          <GraduationFeeCard yearId={yearId} grades={grades} />
           <UniformItemsCard />
           <TripsCard terms={terms} />
           <TermFeesCard terms={terms} />

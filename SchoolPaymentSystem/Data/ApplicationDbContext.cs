@@ -44,6 +44,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<AdmissionFeeSetting> AdmissionFeeSetting { get; set; }
     public DbSet<TransportFeeSetting> TransportFeeSetting { get; set; }
     public DbSet<ProjectFeeSetting> ProjectFeeSetting { get; set; }
+    public DbSet<GraduationFeeSetting> GraduationFeeSetting { get; set; }
     public DbSet<UniformItem> UniformItem { get; set; }
     public DbSet<TripSetting> TripSetting { get; set; }
 
@@ -237,6 +238,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<Payment>(e =>
         {
             e.HasKey(p => p.Id);
+            e.HasQueryFilter(p => !p.IsDeleted);
 
             e.HasOne(p => p.Student)
                 .WithMany(s => s.Payments)
@@ -268,6 +270,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             e.Property(p => p.ZigRateUsed).HasColumnType("decimal(18,4)");
             e.Property(p => p.Reference).HasMaxLength(100);
             e.Property(p => p.Currency).HasMaxLength(5);
+            e.Property(p => p.DeletedById).HasMaxLength(450);
+            e.Property(p => p.DeleteReason).HasMaxLength(500);
 
             e.HasOne(p => p.Receipt)
                 .WithOne(r => r.Payment)
@@ -304,6 +308,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<Receipt>(e =>
         {
             e.HasKey(r => r.Id);
+            e.HasQueryFilter(r => !r.Payment.IsDeleted);
             e.HasIndex(r => r.ReceiptNumber).IsUnique();
             e.Property(r => r.ReceiptNumber).HasMaxLength(30).IsRequired();
 
@@ -423,6 +428,19 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             e.Property(r => r.Amount).HasColumnType("decimal(18,2)");
         });
 
+        builder.Entity<GraduationFeeSetting>(e =>
+        {
+            e.HasKey(g => g.Id);
+            e.HasOne(g => g.AcademicYear)
+                .WithMany()
+                .HasForeignKey(g => g.AcademicYearId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(g => g.AcademicYearId).IsUnique();
+            e.Property(g => g.Name).HasMaxLength(100).IsRequired();
+            e.Property(g => g.Amount).HasColumnType("decimal(18,2)");
+            e.Property(g => g.ApplicableGradeIds).HasMaxLength(500).IsRequired();
+        });
+
         builder.Entity<ReportBookSetting>(e =>
         {
             e.HasKey(r => r.Id);
@@ -502,8 +520,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             e.HasOne(r => r.Payment).WithMany(p => p.RegistrationFeePayments)
                 .HasForeignKey(r => r.PaymentId).OnDelete(DeleteBehavior.Cascade);
             e.Property(r => r.AmountPaid).HasColumnType("decimal(18,2)");
-            // A student may only pay registration fee once per term
-            e.HasIndex(r => new { r.StudentId, r.TermId }).IsUnique();
+            e.HasIndex(r => new { r.StudentId, r.TermId });
         });
 
         builder.Entity<ReportBookPayment>(e =>
@@ -528,8 +545,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             e.HasOne(a => a.Payment).WithMany(p => p.AdmissionFeePayments)
                 .HasForeignKey(a => a.PaymentId).OnDelete(DeleteBehavior.Cascade);
             e.Property(a => a.AmountPaid).HasColumnType("decimal(18,2)");
-            // One admission payment per student per year
-            e.HasIndex(a => new { a.StudentId, a.AcademicYearId }).IsUnique();
+            e.HasIndex(a => new { a.StudentId, a.AcademicYearId });
         });
 
         builder.Entity<TransportFeePayment>(e =>
@@ -556,8 +572,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             e.HasOne(t => t.Payment).WithMany(p => p.TripPaymentRecords)
                 .HasForeignKey(t => t.PaymentId).OnDelete(DeleteBehavior.Cascade);
             e.Property(t => t.AmountPaid).HasColumnType("decimal(18,2)");
-            // One trip payment per student per trip
-            e.HasIndex(t => new { t.StudentId, t.TripSettingId }).IsUnique();
+            e.HasIndex(t => new { t.StudentId, t.TripSettingId });
         });
 builder.Entity<ProjectFeePayment>(e =>
 {
@@ -613,5 +628,15 @@ builder.Entity<ProjectFeePayment>(e =>
             e.Property(o => o.Reason).HasMaxLength(500).IsRequired();
             e.Property(o => o.CreatedById).HasMaxLength(450).IsRequired();
         });
+
+        builder.Entity<PaymentBreakdown>().HasQueryFilter(b => !b.Payment.IsDeleted);
+        builder.Entity<RegistrationFeePayment>().HasQueryFilter(r => !r.Payment.IsDeleted);
+        builder.Entity<ReportBookPayment>().HasQueryFilter(r => !r.Payment.IsDeleted);
+        builder.Entity<AdmissionFeePayment>().HasQueryFilter(a => !a.Payment.IsDeleted);
+        builder.Entity<TransportFeePayment>().HasQueryFilter(t => !t.Payment.IsDeleted);
+        builder.Entity<TripPaymentRecord>().HasQueryFilter(t => !t.Payment.IsDeleted);
+        builder.Entity<ProjectFeePayment>().HasQueryFilter(p => !p.Payment.IsDeleted);
+        builder.Entity<UniformPurchaseLine>().HasQueryFilter(u => !u.Payment.IsDeleted);
+        builder.Entity<SurplusTransfer>().HasQueryFilter(s => !s.Payment.IsDeleted);
     }
 }

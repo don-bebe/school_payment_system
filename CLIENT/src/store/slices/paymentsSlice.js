@@ -46,7 +46,7 @@ export const fetchReceipt = createAsyncThunk(
       const res = await paymentsApi.getReceipt(id);
       return res.data.data;
     } catch (err) {
-      return rejectWithValue(err.message);
+      return rejectWithValue(err.response?.data?.message ?? err.message);
     }
   }
 );

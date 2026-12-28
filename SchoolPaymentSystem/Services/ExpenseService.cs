@@ -76,8 +76,14 @@ private readonly ApplicationDbContext _db;
 
     public async Task<ExpenseDto> UpdateAsync(int id, UpdateExpenseRequest request)
     {
-        var expense = await _db.Expense.FindAsync(id) ?? throw new NotFoundException("Expense", id);
-        var old     = new { expense.Amount, expense.Currency };
+        var expense = await _db.Expense
+            .Include(e => e.AcademicYear)
+            .Include(e => e.ExpenseCategory)
+            .Include(e => e.PaymentMethod)
+            .Include(e => e.RecordedBy)
+            .FirstOrDefaultAsync(e => e.Id == id)
+            ?? throw new NotFoundException("Expense", id);
+        var old = ExpenseAuditSnapshot(expense);
 
         var method = await _db.PaymentMethod.FindAsync(request.PaymentMethodId)
                      ?? throw new NotFoundException("PaymentMethod", request.PaymentMethodId);
@@ -113,17 +119,25 @@ private readonly ApplicationDbContext _db;
         expense.Reference         = request.Reference;
 
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("UPDATE_EXPENSE", "Expense", id.ToString(), old, new { expense.Amount, expense.AmountUsd });
+        await _audit.LogAsync("UPDATE_EXPENSE", "Expense", id.ToString(), old, ExpenseAuditSnapshot(expense));
         return await LoadDtoAsync(id);
     }
 
     public async Task DeleteAsync(int id)
     {
-        var expense = await _db.Expense.FindAsync(id) ?? throw new NotFoundException("Expense", id);
+        var expense = await _db.Expense
+            .Include(e => e.AcademicYear)
+            .Include(e => e.ExpenseCategory)
+            .Include(e => e.PaymentMethod)
+            .Include(e => e.RecordedBy)
+            .FirstOrDefaultAsync(e => e.Id == id)
+            ?? throw new NotFoundException("Expense", id);
+        var old = ExpenseAuditSnapshot(expense);
         _db.Expense.Remove(expense);
         await _db.SaveChangesAsync();
         await _audit.LogAsync("DELETE_EXPENSE", "Expense", id.ToString(),
-            oldValues: new { expense.Amount, expense.Currency });
+            oldValues: old,
+            newValues: new { Deleted = true });
     }
 
     public async Task<ExpenseDto> GetByIdAsync(int id) => await LoadDtoAsync(id);
@@ -186,4 +200,21 @@ private readonly ApplicationDbContext _db;
         e.ExpenseDate,
         e.Description,
         $"{e.RecordedBy.FirstName} {e.RecordedBy.LastName}");
+
+    private static object ExpenseAuditSnapshot(Expense expense) => new
+    {
+        expense.Id,
+        AcademicYear = new { expense.AcademicYearId, expense.AcademicYear.Name },
+        Category = new { expense.ExpenseCategoryId, expense.ExpenseCategory.Name },
+        PaymentMethod = new { expense.PaymentMethodId, expense.PaymentMethod.Name, expense.PaymentMethod.Code },
+        expense.Amount,
+        expense.AmountUsd,
+        expense.Currency,
+        expense.ZigRateUsed,
+        expense.ExpenseDate,
+        expense.Description,
+        expense.Reference,
+        expense.RecordedById,
+        RecordedBy = $"{expense.RecordedBy.FirstName} {expense.RecordedBy.LastName}"
+    };
 }

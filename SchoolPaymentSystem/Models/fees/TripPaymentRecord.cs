@@ -5,7 +5,7 @@ namespace SchoolPaymentSystem.Models.fees;
 
 /// <summary>
 /// Records a student's payment for a specific trip.
-/// One record per student per trip — a student can only pay for a trip once.
+/// One record per payment, allowing installments and preserving payment history.
 /// </summary>
 public class TripPaymentRecord
 {

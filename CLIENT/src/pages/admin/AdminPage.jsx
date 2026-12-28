@@ -12,6 +12,7 @@ import { validateRegisterForm } from '../../utils/validators';
 import { ROLE_OPTIONS } from '../../utils/constants';
 import { adminApi } from '../../api/services';
 import { useApi } from '../../hooks';
+import { addToast } from '../../store/slices/uiSlice';
 import { SectionHeader, Card, CardHeader } from '../../components/ui/Card';
 import { RoleBadge, Badge } from '../../components/ui/Badge';
 import Table from '../../components/ui/Table';
@@ -26,7 +27,7 @@ const EMPTY_REG    = { firstName: '', lastName: '', email: '', password: '', rol
 const EMPTY_METHOD = { name: '', code: '', requiresReference: false };
 const EMPTY_AUDIT_FILTERS = { action: '', entityName: '', from: '', to: '' };
 
-const formatAuditJson = (value) => {
+const parseAuditJson = (value) => {
   if (value === null || value === undefined || value === '') return '—';
 
   if (typeof value === 'string') {
@@ -34,16 +35,28 @@ const formatAuditJson = (value) => {
     if (!trimmed) return '—';
 
     try {
-      const parsed = JSON.parse(trimmed);
-      return JSON.stringify(parsed, null, 2);
+      return JSON.parse(trimmed);
     } catch {
       return trimmed;
     }
   }
 
-  if (typeof value === 'object') return JSON.stringify(value, null, 2);
+  return value;
+};
 
-  return String(value);
+const formatAuditJson = (value) => {
+  const parsed = parseAuditJson(value);
+  return typeof parsed === 'string' ? parsed : JSON.stringify(parsed, null, 2);
+};
+
+const getAuditChanges = (entry) => {
+  const before = parseAuditJson(entry.oldValues);
+  const after = parseAuditJson(entry.newValues);
+  if (!before || !after || typeof before !== 'object' || typeof after !== 'object') return [];
+
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+    .map((key) => ({ key, before: before[key], after: after[key] }));
 };
 
 // ─── ZiG Rate panel ───────────────────────────────────────────────────────────
@@ -304,6 +317,7 @@ function SettingsPanel() {
 
 // ─── Payment Methods panel ────────────────────────────────────────────────────
 function PaymentMethodsPanel() {
+  const dispatch = useAppDispatch();
   const toast = useToast();
 
   const [methods,    setMethods]    = useState([]);
@@ -314,17 +328,16 @@ function PaymentMethodsPanel() {
   const [saving,     setSaving]     = useState(false);
   const [errors,     setErrors]     = useState({});
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const reload = useCallback(async () => {
     setLoading(true);
     try {
       const res = await adminApi.getPaymentMethods();
       setMethods(res.data?.data ?? []);
     } catch {
-      toast.error('Failed to load payment methods.');
+      dispatch(addToast({ type: 'error', title: 'Error', message: 'Failed to load payment methods.' }));
     }
     setLoading(false);
-  }, []);
+  }, [dispatch]);
 
   useEffect(() => {
     let cancelled = false;
@@ -334,12 +347,12 @@ function PaymentMethodsPanel() {
         const res = await adminApi.getPaymentMethods();
         if (!cancelled) setMethods(res.data?.data ?? []);
       } catch {
-        if (!cancelled) toast.error('Failed to load payment methods.');
+        if (!cancelled) dispatch(addToast({ type: 'error', title: 'Error', message: 'Failed to load payment methods.' }));
       }
       if (!cancelled) setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [dispatch]);
 
   const set = (k) => (e) => {
     const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
@@ -803,16 +816,40 @@ export default function AdminPage() {
               </div>
             )}
 
+            <div className="rounded-xl border border-blue-200 bg-blue-50 p-3">
+              <p className="text-xs uppercase tracking-wide text-blue-700 mb-2">Change Summary</p>
+              {selectedAudit.action?.toUpperCase().includes('DELETE') ? (
+                <p className="text-sm text-blue-900">Record deleted. The complete contents immediately before deletion are shown below.</p>
+              ) : getAuditChanges(selectedAudit).length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead><tr className="text-blue-800"><th className="py-1 pr-3">Field</th><th className="py-1 pr-3">Before</th><th className="py-1">After</th></tr></thead>
+                    <tbody>
+                      {getAuditChanges(selectedAudit).map(({ key, before, after }) => (
+                        <tr key={key} className="border-t border-blue-100 align-top">
+                          <td className="py-1.5 pr-3 font-semibold text-slate-700">{key}</td>
+                          <td className="py-1.5 pr-3 whitespace-pre-wrap break-words text-slate-600">{formatAuditJson(before)}</td>
+                          <td className="py-1.5 whitespace-pre-wrap break-words text-slate-800">{formatAuditJson(after)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-sm text-blue-900">No field-level before/after details were recorded for this action.</p>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               <div className="rounded-xl border border-slate-200 bg-white p-3">
-                <p className="text-xs uppercase tracking-wide text-slate-500 mb-2">Old Values</p>
+                <p className="text-xs uppercase tracking-wide text-slate-500 mb-2">Before Change / Deleted Record</p>
                 <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-xs text-slate-700 font-mono">
                   {formatAuditJson(selectedAudit.oldValues)}
                 </pre>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-3">
-                <p className="text-xs uppercase tracking-wide text-slate-500 mb-2">New Values</p>
+                <p className="text-xs uppercase tracking-wide text-slate-500 mb-2">After Change</p>
                 <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-xs text-slate-700 font-mono">
                   {formatAuditJson(selectedAudit.newValues)}
                 </pre>

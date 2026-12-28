@@ -131,6 +131,11 @@ public class AdminController : BaseController
     {
         var existing = await _db.SystemSetting
             .FirstOrDefaultAsync(s => s.Key == request.Key);
+        var old = existing is null ? null : new
+        {
+            existing.Id, existing.Key, existing.Value, existing.Description,
+            existing.DataType, existing.UpdatedAt, existing.UpdatedById
+        };
 
         if (existing is null)
         {
@@ -151,7 +156,8 @@ public class AdminController : BaseController
 
         await _db.SaveChangesAsync();
         await _audit.LogAsync("UPSERT_SETTING", "SystemSetting", request.Key,
-            newValues: new { request.Key, request.Value });
+            oldValues: old,
+            newValues: new { request.Key, request.Value, UpdatedAt = DateTime.Now, UpdatedById = _currentUser.UserId });
 
         return NoContent($"Setting '{request.Key}' saved.");
     }
@@ -221,14 +227,14 @@ public class AdminController : BaseController
         if (method is null)
             return NotFound(ApiResponse.Fail($"Payment method {id} not found."));
 
-        var old = new { method.Name, method.RequiresReference, method.IsActive };
+        var old = new { method.Id, method.Code, method.Name, method.RequiresReference, method.IsActive };
         method.Name              = request.Name;
         method.RequiresReference = request.RequiresReference;
         method.IsActive          = request.IsActive;
 
         await _db.SaveChangesAsync();
         await _audit.LogAsync("UPDATE_PAYMENT_METHOD", "PaymentMethod", id.ToString(),
-            old, new { method.Name, method.IsActive });
+            old, new { method.Id, method.Code, method.Name, method.RequiresReference, method.IsActive });
 
         return NoContent("Payment method updated.");
     }

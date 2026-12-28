@@ -48,7 +48,7 @@ public class FeeSettingService : IFeeSettingService
         var entity = await _db.TermCustomFee.FindAsync(id)
             ?? throw new NotFoundException("TermCustomFee", id);
 
-        var old = new { entity.Name, entity.Amount, entity.IsActive };
+        var old = new { entity.Id, entity.TermFeeId, entity.Name, entity.Amount, ApplicableTermMonthIds = entity.GetApplicableMonthIds(), entity.IsActive };
 
         entity.Name     = request.Name.Trim();
         entity.Amount   = request.Amount;
@@ -57,7 +57,7 @@ public class FeeSettingService : IFeeSettingService
 
         await _db.SaveChangesAsync();
         await _audit.LogAsync("UPDATE_CUSTOM_FEE", "TermCustomFee", id.ToString(),
-            oldValues: old, newValues: new { entity.Name, entity.Amount, entity.IsActive });
+            oldValues: old, newValues: new { entity.Id, entity.TermFeeId, entity.Name, entity.Amount, ApplicableTermMonthIds = entity.GetApplicableMonthIds(), entity.IsActive });
 
         return await GetCustomFeeDtoAsync(id);
     }
@@ -67,9 +67,10 @@ public class FeeSettingService : IFeeSettingService
         var entity = await _db.TermCustomFee.FindAsync(id)
             ?? throw new NotFoundException("TermCustomFee", id);
 
+        var old = new { entity.Id, entity.TermFeeId, entity.Name, entity.Amount, ApplicableTermMonthIds = entity.GetApplicableMonthIds(), entity.IsActive };
         _db.TermCustomFee.Remove(entity);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("DELETE_CUSTOM_FEE", "TermCustomFee", id.ToString());
+        await _audit.LogAsync("DELETE_CUSTOM_FEE", "TermCustomFee", id.ToString(), oldValues: old, newValues: new { Deleted = true });
     }
 
     public async Task<List<TermCustomFeeDto>> GetCustomFeesAsync(int termFeeId) =>
@@ -87,6 +88,7 @@ public class FeeSettingService : IFeeSettingService
 
         var existing = await _db.RegistrationFeeSetting
             .FirstOrDefaultAsync(r => r.AcademicYearId == request.AcademicYearId);
+        object? old = existing is null ? null : new { existing.Id, existing.AcademicYearId, existing.Amount };
 
         if (existing is null)
         {
@@ -97,7 +99,7 @@ public class FeeSettingService : IFeeSettingService
         existing.Amount = request.Amount;
         await _db.SaveChangesAsync();
         await _audit.LogAsync("SET_REGISTRATION_FEE", "RegistrationFeeSetting",
-            existing.Id.ToString(), newValues: request);
+            existing.Id.ToString(), old, new { existing.Id, existing.AcademicYearId, existing.Amount });
 
         return await GetRegistrationFeeDtoAsync(existing.Id);
     }
@@ -121,6 +123,7 @@ public class FeeSettingService : IFeeSettingService
 
         var existing = await _db.ReportBookSetting
             .FirstOrDefaultAsync(r => r.AcademicYearId == request.AcademicYearId);
+        object? old = existing is null ? null : new { existing.Id, existing.AcademicYearId, existing.Amount };
 
         if (existing is null)
         {
@@ -131,7 +134,7 @@ public class FeeSettingService : IFeeSettingService
         existing.Amount = request.Amount;
         await _db.SaveChangesAsync();
         await _audit.LogAsync("SET_REPORT_BOOK_FEE", "ReportBookSetting",
-            existing.Id.ToString(), newValues: request);
+            existing.Id.ToString(), old, new { existing.Id, existing.AcademicYearId, existing.Amount });
 
         return await GetReportBookFeeDtoAsync(existing.Id);
     }
@@ -155,6 +158,7 @@ public class FeeSettingService : IFeeSettingService
 
         var existing = await _db.AdmissionFeeSetting
             .FirstOrDefaultAsync(a => a.AcademicYearId == request.AcademicYearId);
+        object? old = existing is null ? null : new { existing.Id, existing.AcademicYearId, existing.Amount };
 
         if (existing is null)
         {
@@ -165,7 +169,7 @@ public class FeeSettingService : IFeeSettingService
         existing.Amount = request.Amount;
         await _db.SaveChangesAsync();
         await _audit.LogAsync("SET_ADMISSION_FEE", "AdmissionFeeSetting",
-            existing.Id.ToString(), newValues: request);
+            existing.Id.ToString(), old, new { existing.Id, existing.AcademicYearId, existing.Amount });
 
         return await GetAdmissionFeeDtoAsync(existing.Id);
     }
@@ -189,6 +193,7 @@ public class FeeSettingService : IFeeSettingService
 
         var existing = await _db.TransportFeeSetting
             .FirstOrDefaultAsync(t => t.AcademicYearId == request.AcademicYearId);
+        object? old = existing is null ? null : new { existing.Id, existing.AcademicYearId, existing.MonthlyAmount };
 
         if (existing is null)
         {
@@ -199,7 +204,7 @@ public class FeeSettingService : IFeeSettingService
         existing.MonthlyAmount = request.MonthlyAmount;
         await _db.SaveChangesAsync();
         await _audit.LogAsync("SET_TRANSPORT_FEE", "TransportFeeSetting",
-            existing.Id.ToString(), newValues: request);
+            existing.Id.ToString(), old, new { existing.Id, existing.AcademicYearId, existing.MonthlyAmount });
 
         return await GetTransportFeeDtoAsync(existing.Id);
     }
@@ -223,6 +228,7 @@ public class FeeSettingService : IFeeSettingService
 
         var existing = await _db.ProjectFeeSetting
             .FirstOrDefaultAsync(p => p.AcademicYearId == request.AcademicYearId);
+        object? old = existing is null ? null : new { existing.Id, existing.AcademicYearId, existing.Amount };
 
         if (existing is null)
         {
@@ -233,7 +239,7 @@ public class FeeSettingService : IFeeSettingService
         existing.Amount = request.Amount;
         await _db.SaveChangesAsync();
         await _audit.LogAsync("SET_PROJECT_FEE", "ProjectFeeSetting",
-            existing.Id.ToString(), newValues: request);
+            existing.Id.ToString(), old, new { existing.Id, existing.AcademicYearId, existing.Amount });
 
         return await GetProjectFeeDtoAsync(existing.Id);
     }
@@ -247,6 +253,54 @@ public class FeeSettingService : IFeeSettingService
         return entity is null ? null
             : new ProjectFeeSettingDto(entity.Id, entity.AcademicYearId,
                 entity.AcademicYear.Name, entity.Amount);
+    }
+
+    public async Task<GraduationFeeSettingDto> SetGraduationFeeAsync(SetGraduationFeeRequest request)
+    {
+        ValidateAmount(request.Amount, "graduation fee");
+        var name = request.Name.Trim();
+        var gradeIds = request.GradeIds.Distinct().ToList();
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ValidationException("name", "Enter a name for the graduation fee.");
+        if (gradeIds.Count == 0)
+            throw new ValidationException("gradeIds", "Select at least one grade.");
+
+        var existingGradeIds = await _db.Grade
+            .Where(g => gradeIds.Contains(g.Id))
+            .Select(g => g.Id)
+            .ToListAsync();
+        if (existingGradeIds.Count != gradeIds.Count)
+            throw new ValidationException("gradeIds", "One or more selected grades do not exist.");
+
+        var entity = await _db.GraduationFeeSetting
+            .FirstOrDefaultAsync(g => g.AcademicYearId == request.AcademicYearId);
+        object? old = entity is null ? null : new
+        {
+            entity.Id, entity.AcademicYearId, entity.Name, entity.Amount,
+            GradeIds = entity.GetApplicableGradeIds()
+        };
+        if (entity is null)
+        {
+            entity = new GraduationFeeSetting { AcademicYearId = request.AcademicYearId };
+            _db.GraduationFeeSetting.Add(entity);
+        }
+
+        entity.Name = name;
+        entity.Amount = request.Amount;
+        entity.SetApplicableGradeIds(gradeIds);
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync("SET_GRADUATION_FEE", "GraduationFeeSetting", entity.Id.ToString(),
+            oldValues: old,
+            newValues: new { entity.Id, entity.AcademicYearId, entity.Name, entity.Amount, GradeIds = gradeIds });
+        return await GetGraduationFeeDtoAsync(entity.Id);
+    }
+
+    public async Task<GraduationFeeSettingDto?> GetGraduationFeeAsync(int academicYearId)
+    {
+        var entity = await _db.GraduationFeeSetting.AsNoTracking()
+            .Include(g => g.AcademicYear)
+            .FirstOrDefaultAsync(g => g.AcademicYearId == academicYearId);
+        return entity is null ? null : MapGraduationFee(entity);
     }
 
     // ── Uniform items ─────────────────────────────────────────────────────────
@@ -282,7 +336,7 @@ public class FeeSettingService : IFeeSettingService
         if (!Enum.TryParse<UniformGender>(request.Gender, ignoreCase: true, out var gender))
             throw new ValidationException("gender", "Gender must be 'Boys', 'Girls', or 'Both'.");
 
-        var old = new { entity.Name, entity.Price, entity.IsActive };
+        var old = new { entity.Id, entity.Name, entity.Gender, entity.Price, entity.IsActive };
 
         entity.Name     = request.Name.Trim();
         entity.Gender   = gender;
@@ -291,7 +345,7 @@ public class FeeSettingService : IFeeSettingService
 
         await _db.SaveChangesAsync();
         await _audit.LogAsync("UPDATE_UNIFORM_ITEM", "UniformItem", id.ToString(),
-            oldValues: old, newValues: new { entity.Name, entity.Price, entity.IsActive });
+            oldValues: old, newValues: new { entity.Id, entity.Name, entity.Gender, entity.Price, entity.IsActive });
 
         return MapUniformItem(entity);
     }
@@ -336,7 +390,7 @@ public class FeeSettingService : IFeeSettingService
         var entity = await _db.TripSetting.FindAsync(id)
             ?? throw new NotFoundException("TripSetting", id);
 
-        var old = new { entity.Name, entity.Amount, entity.IsActive };
+        var old = new { entity.Id, entity.TermId, entity.Name, entity.Amount, entity.IsActive };
 
         entity.Name     = request.Name.Trim();
         entity.Amount   = request.Amount;
@@ -344,7 +398,7 @@ public class FeeSettingService : IFeeSettingService
 
         await _db.SaveChangesAsync();
         await _audit.LogAsync("UPDATE_TRIP", "TripSetting", id.ToString(),
-            oldValues: old, newValues: new { entity.Name, entity.Amount, entity.IsActive });
+            oldValues: old, newValues: new { entity.Id, entity.TermId, entity.Name, entity.Amount, entity.IsActive });
 
         return await GetTripDtoAsync(id);
     }
@@ -410,6 +464,18 @@ public class FeeSettingService : IFeeSettingService
             .Include(x => x.AcademicYear).FirstAsync(x => x.Id == id);
         return new ProjectFeeSettingDto(p.Id, p.AcademicYearId, p.AcademicYear.Name, p.Amount);
     }
+
+    private async Task<GraduationFeeSettingDto> GetGraduationFeeDtoAsync(int id)
+    {
+        var entity = await _db.GraduationFeeSetting.AsNoTracking()
+            .Include(g => g.AcademicYear)
+            .FirstAsync(g => g.Id == id);
+        return MapGraduationFee(entity);
+    }
+
+    private static GraduationFeeSettingDto MapGraduationFee(GraduationFeeSetting entity) =>
+        new(entity.Id, entity.AcademicYearId, entity.AcademicYear.Name,
+            entity.Name, entity.Amount, entity.GetApplicableGradeIds().ToList());
 
     private async Task<TripSettingDto> GetTripDtoAsync(int id)
     {

@@ -31,13 +31,14 @@ const ITEM = {
   TRIP:         'Trip',
   UNIFORM:      'Uniform',
   EXTENSION:    'ExtensionFee',
+  GRADUATION:   'GraduationFee',
 };
 
 // All types in allocation priority order (mirrors server)
 const PRIORITY_ORDER = [
   ITEM.ADMISSION, ITEM.SPORTS, ITEM.TUITION, ITEM.REPORT_BOOK,
   ITEM.CUSTOM, ITEM.PROJECT, ITEM.TRANSPORT, ITEM.TRIP,
-  ITEM.UNIFORM, ITEM.REGISTRATION, ITEM.EXTENSION,
+  ITEM.UNIFORM, ITEM.REGISTRATION, ITEM.GRADUATION, ITEM.EXTENSION,
 ];
 
 // Human-readable group labels for display
@@ -53,6 +54,7 @@ const GROUP_LABELS = {
   [ITEM.UNIFORM]:      'Uniform',
   [ITEM.REGISTRATION]: 'Registration',
   [ITEM.EXTENSION]:    'Extension Month Fees',
+  [ITEM.GRADUATION]:   'Graduation Fee',
 };
 
 // Fee types where the user's selection is a strict exact match (not sequential)

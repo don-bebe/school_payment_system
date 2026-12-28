@@ -12,8 +12,13 @@ namespace SchoolPaymentSystem.Services;
 public class FeeRuleService : IFeeRuleService
 {
     private readonly ApplicationDbContext _db;
+    private readonly IAuditService _audit;
 
-    public FeeRuleService(ApplicationDbContext db) => _db = db;
+    public FeeRuleService(ApplicationDbContext db, IAuditService audit)
+    {
+        _db = db;
+        _audit = audit;
+    }
 
     public async Task<bool> IsEffectiveStaffChildAsync(int studentId, int academicYearId)
     {
@@ -180,11 +185,18 @@ public class FeeRuleService : IFeeRuleService
         string reason, string createdById)
     {
         var existing = await _db.StudentFeeOverride
+            .Include(o => o.TermMonth)
             .Where(o => o.StudentId == studentId &&
                         o.AcademicYearId == academicYearId &&
                         o.TermMonthId == termMonthId &&
                         o.IsActive)
             .ToListAsync();
+        var oldValues = existing.Select(o => new
+        {
+            o.Id, o.StudentId, o.AcademicYearId, o.TermMonthId,
+            MonthName = o.TermMonth?.MonthName, o.OverrideTuitionAmount,
+            o.ForceStaffChildRate, o.Reason, o.IsActive, o.CreatedAt, o.CreatedById
+        }).ToList();
         foreach (var e in existing) e.IsActive = false;
 
         var newOverride = new StudentFeeOverride
@@ -201,6 +213,15 @@ public class FeeRuleService : IFeeRuleService
         };
         _db.StudentFeeOverride.Add(newOverride);
         await _db.SaveChangesAsync();
+        await _audit.LogAsync("UPSERT_FEE_OVERRIDE", "StudentFeeOverride", newOverride.Id.ToString(),
+            oldValues,
+            new
+            {
+                newOverride.Id, newOverride.StudentId, newOverride.AcademicYearId,
+                newOverride.TermMonthId, newOverride.OverrideTuitionAmount,
+                newOverride.ForceStaffChildRate, newOverride.Reason,
+                newOverride.IsActive, newOverride.CreatedAt, newOverride.CreatedById
+            });
         return newOverride;
     }
 
@@ -215,8 +236,18 @@ public class FeeRuleService : IFeeRuleService
     {
         var o = await _db.StudentFeeOverride.FindAsync(overrideId)
                 ?? throw new NotFoundException("StudentFeeOverride", overrideId);
+        var old = new
+        {
+            o.Id, o.StudentId, o.AcademicYearId, o.TermMonthId,
+            o.OverrideTuitionAmount, o.ForceStaffChildRate, o.Reason,
+            o.IsActive, o.CreatedAt, o.CreatedById
+        };
         o.IsActive = false;
         await _db.SaveChangesAsync();
+        await _audit.LogAsync("DELETE_FEE_OVERRIDE", "StudentFeeOverride", overrideId.ToString(),
+            old, new { old.Id, old.StudentId, old.AcademicYearId, old.TermMonthId,
+                old.OverrideTuitionAmount, old.ForceStaffChildRate, old.Reason, IsActive = o.IsActive,
+                old.CreatedAt, old.CreatedById });
     }
 
     // ── Sibling rule ──────────────────────────────────────────────────────────

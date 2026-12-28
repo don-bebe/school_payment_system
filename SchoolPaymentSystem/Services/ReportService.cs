@@ -173,6 +173,7 @@ public class ReportService : IReportService
                 "Transport"        => "Transport Fee",
                 "Trip"             => "Trip Payment",
                 "ProjectFee"       => "Project Fee",
+                "GraduationFee"    => "Graduation Fee",
                 _                  => feeType
             };
 

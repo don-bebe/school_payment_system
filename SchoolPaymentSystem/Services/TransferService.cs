@@ -312,38 +312,25 @@ public class TransferService : ITransferService
         switch (req.TargetItemType)
         {
             case PaymentItemType.Transport when req.TargetTermMonthId.HasValue:
-                // Check if a record already exists for this month (add to it)
-                var existingTransport = await _db.TransportFeePayment
-                    .FirstOrDefaultAsync(r => r.StudentId  == req.StudentId
-                                           && r.TermMonthId == req.TargetTermMonthId.Value);
-                if (existingTransport is not null)
-                    existingTransport.AmountPaid += req.Amount;
-                else
-                    _db.TransportFeePayment.Add(new TransportFeePayment
-                    {
-                        StudentId   = req.StudentId,
-                        TermMonthId = req.TargetTermMonthId.Value,
-                        PaymentId   = payment.Id,
-                        AmountPaid  = req.Amount,
-                        PaidAt      = DateTime.UtcNow,
-                    });
+                _db.TransportFeePayment.Add(new TransportFeePayment
+                {
+                    StudentId   = req.StudentId,
+                    TermMonthId = req.TargetTermMonthId.Value,
+                    PaymentId   = payment.Id,
+                    AmountPaid  = req.Amount,
+                    PaidAt      = DateTime.UtcNow,
+                });
                 break;
 
             case PaymentItemType.Trip when req.TargetReferenceId.HasValue:
-                var existingTrip = await _db.TripPaymentRecord
-                    .FirstOrDefaultAsync(r => r.StudentId     == req.StudentId
-                                           && r.TripSettingId == req.TargetReferenceId.Value);
-                if (existingTrip is not null)
-                    existingTrip.AmountPaid += req.Amount;
-                else
-                    _db.TripPaymentRecord.Add(new TripPaymentRecord
-                    {
-                        StudentId     = req.StudentId,
-                        TripSettingId = req.TargetReferenceId.Value,
-                        PaymentId     = payment.Id,
-                        AmountPaid    = req.Amount,
-                        PaidAt        = DateTime.UtcNow,
-                    });
+                _db.TripPaymentRecord.Add(new TripPaymentRecord
+                {
+                    StudentId     = req.StudentId,
+                    TripSettingId = req.TargetReferenceId.Value,
+                    PaymentId     = payment.Id,
+                    AmountPaid    = req.Amount,
+                    PaidAt        = DateTime.UtcNow,
+                });
                 break;
 
             case PaymentItemType.ProjectFee:

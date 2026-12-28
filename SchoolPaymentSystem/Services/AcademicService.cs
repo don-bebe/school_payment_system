@@ -39,10 +39,11 @@ public class AcademicService : IAcademicService
     {
         var grade = await _db.Grade.FindAsync(id)
                     ?? throw new NotFoundException("Grade", id);
-        var old = new { grade.Name, grade.IsActive };
+        var old = new { grade.Id, grade.Name, grade.Level, grade.Description, grade.IsActive };
         grade.Name = request.Name; grade.Description = request.Description; grade.IsActive = request.IsActive;
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("UPDATE_GRADE", "Grade", id.ToString(), old, new { grade.Name, grade.IsActive });
+        await _audit.LogAsync("UPDATE_GRADE", "Grade", id.ToString(), old,
+            new { grade.Id, grade.Name, grade.Level, grade.Description, grade.IsActive });
         return ToDto(grade);
     }
 
@@ -66,11 +67,16 @@ public class AcademicService : IAcademicService
 
     public async Task SetActiveYearAsync(int id)
     {
+        var oldActive = await _db.AcademicYear.AsNoTracking()
+            .Where(a => a.IsActive)
+            .Select(a => new { a.Id, a.Year, a.Name, a.IsActive })
+            .FirstOrDefaultAsync();
         await _db.AcademicYear.ExecuteUpdateAsync(s => s.SetProperty(a => a.IsActive, false));
         var year = await _db.AcademicYear.FindAsync(id) ?? throw new NotFoundException("AcademicYear", id);
         year.IsActive = true;
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("SET_ACTIVE_YEAR", "AcademicYear", id.ToString());
+        await _audit.LogAsync("SET_ACTIVE_YEAR", "AcademicYear", id.ToString(), oldActive,
+            new { year.Id, year.Year, year.Name, year.IsActive });
     }
 
     public async Task<AcademicYearDto> GetActiveYearAsync()
@@ -120,31 +126,44 @@ public class AcademicService : IAcademicService
     public async Task<TermDto> UpdateTermAsync(int id, UpdateTermRequest request)
     {
         var term = await _db.Term.FindAsync(id) ?? throw new NotFoundException("Term", id);
+        var old = new { term.Id, term.AcademicYearId, term.TermNumber, term.Name, term.StartDate, term.EndDate, term.IsActive };
         term.Name      = request.Name;
         term.StartDate = request.StartDate;
         term.EndDate   = request.EndDate;
         term.IsActive  = request.IsActive;
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("UPDATE_TERM", "Term", id.ToString());
+        await _audit.LogAsync("UPDATE_TERM", "Term", id.ToString(), old,
+            new { term.Id, term.AcademicYearId, term.TermNumber, term.Name, term.StartDate, term.EndDate, term.IsActive });
         return await GetTermDtoAsync(id);
     }
 
     public async Task SetActiveTermAsync(int id)
     {
         var term = await _db.Term.FindAsync(id) ?? throw new NotFoundException("Term", id);
+        var oldActiveTerms = await _db.Term.AsNoTracking()
+            .Where(t => t.AcademicYearId == term.AcademicYearId && t.IsActive)
+            .Select(t => new { t.Id, t.Name, t.TermNumber, t.IsActive })
+            .ToListAsync();
         await _db.Term.Where(t => t.AcademicYearId == term.AcademicYearId)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsActive, false));
         term.IsActive = true;
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("SET_ACTIVE_TERM", "Term", id.ToString());
+        await _audit.LogAsync("SET_ACTIVE_TERM", "Term", id.ToString(),
+            new { AcademicYearId = term.AcademicYearId, Terms = oldActiveTerms },
+            new { term.Id, term.AcademicYearId, term.Name, term.TermNumber, term.IsActive });
     }
 
     public async Task<TermDto> GetActiveTermAsync()
     {
+        var activeYearId = await _db.AcademicYear.AsNoTracking()
+            .Where(a => a.IsActive)
+            .Select(a => (int?)a.Id)
+            .FirstOrDefaultAsync();
+
         var term = await _db.Term.AsNoTracking()
             .Include(t => t.AcademicYear)
             .Include(t => t.TermMonths)
-            .FirstOrDefaultAsync(t => t.IsActive)
+            .FirstOrDefaultAsync(t => t.IsActive && t.AcademicYearId == activeYearId)
             ?? throw new NotFoundException("No active term is configured.");
         return MapTermDto(term);
     }
@@ -164,6 +183,11 @@ public class AcademicService : IAcademicService
     {
         var existing = await _db.TermFee
             .FirstOrDefaultAsync(f => f.TermId == request.TermId && f.GradeId == request.GradeId);
+        object? old = existing is null ? null : new
+        {
+            existing.Id, existing.TermId, existing.GradeId, existing.TuitionAmount,
+            existing.SportsLevyAmount, existing.StaffChildTuitionAmount, existing.StaffChildSportsLevyAmount
+        };
 
         if (existing is null)
         {
@@ -176,7 +200,9 @@ public class AcademicService : IAcademicService
         existing.StaffChildTuitionAmount    = request.StaffChildTuitionAmount;
         existing.StaffChildSportsLevyAmount = request.StaffChildSportsLevyAmount;
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("SET_TERM_FEE", "TermFee", existing.Id.ToString(), newValues: request);
+        await _audit.LogAsync("SET_TERM_FEE", "TermFee", existing.Id.ToString(), old,
+            new { existing.Id, existing.TermId, existing.GradeId, existing.TuitionAmount,
+                existing.SportsLevyAmount, existing.StaffChildTuitionAmount, existing.StaffChildSportsLevyAmount });
 
         return await GetTermFeeDtoAsync(existing.Id);
     }
@@ -197,6 +223,10 @@ public class AcademicService : IAcademicService
         var existing = await _db.TermMonthFee
             .FirstOrDefaultAsync(mf => mf.TermFeeId == request.TermFeeId
                                     && mf.TermMonthId == request.TermMonthId);
+        object? old = existing is null ? null : new
+        {
+            existing.Id, existing.TermFeeId, existing.TermMonthId, existing.OverrideAmount
+        };
 
         if (existing is null)
         {
@@ -210,7 +240,8 @@ public class AcademicService : IAcademicService
 
         existing.OverrideAmount = request.OverrideAmount;
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("SET_TERM_MONTH_FEE", "TermMonthFee", existing.Id.ToString(), newValues: request);
+        await _audit.LogAsync("SET_TERM_MONTH_FEE", "TermMonthFee", existing.Id.ToString(), old,
+            new { existing.Id, existing.TermFeeId, existing.TermMonthId, existing.OverrideAmount });
 
         return await GetTermFeeDtoAsync(request.TermFeeId);
     }
@@ -221,9 +252,11 @@ public class AcademicService : IAcademicService
             .FirstOrDefaultAsync(mf => mf.TermFeeId == termFeeId && mf.TermMonthId == termMonthId)
             ?? throw new NotFoundException($"No month fee override found for TermFee {termFeeId}, Month {termMonthId}.");
 
+        var old = new { existing.Id, existing.TermFeeId, existing.TermMonthId, existing.OverrideAmount };
         _db.TermMonthFee.Remove(existing);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("DELETE_TERM_MONTH_FEE", "TermMonthFee", existing.Id.ToString());
+        await _audit.LogAsync("DELETE_TERM_MONTH_FEE", "TermMonthFee", existing.Id.ToString(),
+            oldValues: old, newValues: new { Deleted = true });
 
         return await GetTermFeeDtoAsync(termFeeId);
     }
@@ -392,20 +425,31 @@ public class AcademicService : IAcademicService
 
     public async Task RemoveExtensionMonthAsync(int extensionMonthId)
     {
-        var em = await _db.TermExtensionMonth.FindAsync(extensionMonthId)
+        var em = await _db.TermExtensionMonth
+                 .Include(x => x.ExtensionFees).ThenInclude(f => f.Grade)
+                 .Include(x => x.Term)
+                 .FirstOrDefaultAsync(x => x.Id == extensionMonthId)
                  ?? throw new NotFoundException("TermExtensionMonth", extensionMonthId);
+        var old = new
+        {
+            em.Id, em.TermId, TermName = em.Term.Name, em.MonthNumber, em.MonthName, em.IsActive,
+            Fees = em.ExtensionFees.Select(f => new { f.GradeId, GradeName = f.Grade.Name, f.Amount }).ToList()
+        };
         _db.TermExtensionMonth.Remove(em);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("REMOVE_EXTENSION_MONTH", "TermExtensionMonth", extensionMonthId.ToString());
+        await _audit.LogAsync("REMOVE_EXTENSION_MONTH", "TermExtensionMonth", extensionMonthId.ToString(),
+            oldValues: old, newValues: new { Deleted = true });
     }
 
     public async Task ToggleExtensionMonthAsync(int extensionMonthId, bool isActive)
     {
         var em = await _db.TermExtensionMonth.FindAsync(extensionMonthId)
                  ?? throw new NotFoundException("TermExtensionMonth", extensionMonthId);
+        var old = new { em.Id, em.TermId, em.MonthNumber, em.MonthName, em.IsActive };
         em.IsActive = isActive;
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("TOGGLE_EXTENSION_MONTH", "TermExtensionMonth", extensionMonthId.ToString());
+        await _audit.LogAsync("TOGGLE_EXTENSION_MONTH", "TermExtensionMonth", extensionMonthId.ToString(), old,
+            new { em.Id, em.TermId, em.MonthNumber, em.MonthName, em.IsActive });
     }
 
     public async Task<TermExtensionMonthDto> SetExtensionFeeAsync(SetExtensionFeeRequest request)
@@ -419,6 +463,7 @@ public class AcademicService : IAcademicService
         var existing = await _db.TermExtensionFee
             .FirstOrDefaultAsync(ef => ef.TermExtensionMonthId == request.TermExtensionMonthId
                                     && ef.GradeId == request.GradeId);
+                        var old = existing is null ? null : new { existing.Id, existing.TermExtensionMonthId, existing.GradeId, existing.Amount };
         if (existing is null)
         {
             existing = new TermExtensionFee
@@ -431,18 +476,23 @@ public class AcademicService : IAcademicService
 
         existing.Amount = request.Amount;
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("SET_EXTENSION_FEE", "TermExtensionFee", existing.Id.ToString(), newValues: request);
+        await _audit.LogAsync("SET_EXTENSION_FEE", "TermExtensionFee", existing.Id.ToString(), old,
+            new { existing.Id, existing.TermExtensionMonthId, existing.GradeId, existing.Amount });
         return await GetExtensionMonthDtoAsync(request.TermExtensionMonthId);
     }
 
     public async Task<TermExtensionMonthDto> RemoveExtensionFeeAsync(int extensionMonthId, int gradeId)
     {
         var ef = await _db.TermExtensionFee
+            .Include(f => f.Grade)
+            .Include(f => f.TermExtensionMonth)
             .FirstOrDefaultAsync(f => f.TermExtensionMonthId == extensionMonthId && f.GradeId == gradeId)
             ?? throw new NotFoundException($"No extension fee found for month {extensionMonthId}, grade {gradeId}.");
+        var old = new { ef.Id, ef.TermExtensionMonthId, MonthName = ef.TermExtensionMonth.MonthName, ef.GradeId, GradeName = ef.Grade.Name, ef.Amount };
         _db.TermExtensionFee.Remove(ef);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("REMOVE_EXTENSION_FEE", "TermExtensionFee", ef.Id.ToString());
+        await _audit.LogAsync("REMOVE_EXTENSION_FEE", "TermExtensionFee", ef.Id.ToString(),
+            oldValues: old, newValues: new { Deleted = true });
         return await GetExtensionMonthDtoAsync(extensionMonthId);
     }
 

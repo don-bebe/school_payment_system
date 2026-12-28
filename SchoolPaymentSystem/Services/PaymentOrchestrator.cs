@@ -38,6 +38,9 @@ namespace SchoolPaymentSystem.Services;
 /// </summary>
 public class PaymentOrchestrator : IPaymentOrchestrator
 {
+    private const int Grade6Level = 7;
+    private const int Grade7Level = 8;
+
     private readonly ApplicationDbContext _db;
     private readonly IAuditService _audit;
     private readonly ICurrentUser _currentUser;
@@ -143,6 +146,11 @@ public class PaymentOrchestrator : IPaymentOrchestrator
                 .FirstOrDefaultAsync(a => a.AcademicYearId == request.AcademicYearId);
             if (s is not null)
             {
+                var alreadyPaid = await _db.AdmissionFeePayment.AnyAsync(a =>
+                    a.StudentId == request.StudentId && a.AcademicYearId == request.AcademicYearId);
+                if (alreadyPaid)
+                    throw new BusinessRuleException("The admission fee has already been paid for this academic year.");
+
                 decimal alloc = EffectiveCap(selected, PaymentItemType.AdmissionFee, s.Amount, remaining);
                 remaining -= alloc;
                 breakdowns.Add(Bd(PaymentItemType.AdmissionFee, "Admission Fee", s.Amount, alloc));
@@ -393,10 +401,48 @@ public class PaymentOrchestrator : IPaymentOrchestrator
                 .FirstOrDefaultAsync(r => r.AcademicYearId == request.AcademicYearId);
             if (s is not null)
             {
-                decimal alloc = EffectiveCap(selected, PaymentItemType.RegistrationFee, s.Amount, remaining);
+                var gradeLevel = gradeHistory.Grade.Level;
+                var totalDue = gradeLevel == Grade7Level && !student.SkipsGrade6RegistrationArrear
+                    ? s.Amount * 2
+                    : s.Amount;
+                var paidQuery = _db.RegistrationFeePayment
+                    .Where(r => r.StudentId == request.StudentId);
+                if (gradeLevel == Grade6Level)
+                    paidQuery = paidQuery.Where(r => r.AcademicYearId == request.AcademicYearId);
+
+                var totalPaid = await paidQuery.SumAsync(r => (decimal?)r.AmountPaid) ?? 0m;
+                var feeRemaining = Math.Max(0m, totalDue - totalPaid);
+                if (feeRemaining <= 0.001m)
+                    throw new BusinessRuleException("The registration fee has already been paid in full.");
+
+                decimal alloc = EffectiveCap(selected, PaymentItemType.RegistrationFee, feeRemaining, remaining);
                 remaining -= alloc;
-                breakdowns.Add(Bd(PaymentItemType.RegistrationFee, "Registration Fee (Exam)", s.Amount, alloc));
+                breakdowns.Add(Bd(PaymentItemType.RegistrationFee, "Registration Fee (Exam)", feeRemaining, alloc));
             }
+        }
+
+        if (selectedTypes.Contains(PaymentItemType.GraduationFee) && remaining > 0)
+        {
+            var graduationFee = await _db.GraduationFeeSetting.AsNoTracking()
+                .FirstOrDefaultAsync(g => g.AcademicYearId == request.AcademicYearId);
+            if (graduationFee is null || !graduationFee.GetApplicableGradeIds().Contains(gradeHistory.GradeId))
+                throw new BusinessRuleException("No graduation fee is configured for this student's grade.");
+
+            var graduationPaid = await _db.PaymentBreakdown
+                .Where(pb => pb.Payment.StudentId == request.StudentId
+                          && pb.Payment.AcademicYearId == request.AcademicYearId
+                          && pb.Payment.Status == PaymentStatus.Completed
+                          && pb.ItemType == PaymentItemType.GraduationFee)
+                .SumAsync(pb => (decimal?)pb.AmountPaid) ?? 0m;
+            var graduationRemaining = Math.Max(0m, graduationFee.Amount - graduationPaid);
+            if (graduationRemaining <= 0.001m)
+                throw new BusinessRuleException("The graduation fee has already been paid in full.");
+
+            var graduationAlloc = EffectiveCap(selected, PaymentItemType.GraduationFee,
+                graduationRemaining, remaining);
+            remaining -= graduationAlloc;
+            breakdowns.Add(Bd(PaymentItemType.GraduationFee, graduationFee.Name,
+                graduationRemaining, graduationAlloc));
         }
 
         // 11. Extension month fees — per extension month, lookup configured amount for this grade
@@ -503,6 +549,7 @@ public class PaymentOrchestrator : IPaymentOrchestrator
             Status = PaymentStatus.Completed,
             Breakdowns = breakdowns
         };
+        await using var paymentTransaction = await _db.Database.BeginTransactionAsync();
         _db.Payment.Add(payment);
         await _db.SaveChangesAsync();
 
@@ -532,25 +579,14 @@ public class PaymentOrchestrator : IPaymentOrchestrator
                 case PaymentItemType.Trip:
                     if (refId.HasValue)
                     {
-                        // The table has a unique index (StudentId, TripSettingId) so we
-                        // upsert: accumulate amount on the existing row if it exists.
-                        var existingTripRecordS = await _db.TripPaymentRecord.FirstOrDefaultAsync(
-                            t => t.StudentId == payment.StudentId && t.TripSettingId == refId.Value);
-                        if (existingTripRecordS != null)
+                        _db.TripPaymentRecord.Add(new TripPaymentRecord
                         {
-                            existingTripRecordS.AmountPaid += amount;
-                        }
-                        else
-                        {
-                            _db.TripPaymentRecord.Add(new TripPaymentRecord
-                            {
-                                StudentId = payment.StudentId,
-                                TripSettingId = refId.Value,
-                                PaymentId = payment.Id,
-                                AmountPaid = amount,
-                                PaidAt = payment.PaymentDate,
-                            });
-                        }
+                            StudentId = payment.StudentId,
+                            TripSettingId = refId.Value,
+                            PaymentId = payment.Id,
+                            AmountPaid = amount,
+                            PaidAt = payment.PaymentDate,
+                        });
                     }
                     break;
 
@@ -595,21 +631,16 @@ public class PaymentOrchestrator : IPaymentOrchestrator
     }
 
                 case PaymentItemType.RegistrationFee:
+                    _db.RegistrationFeePayment.Add(new RegistrationFeePayment
                     {
-                        bool regAlreadyPaid = await _db.RegistrationFeePayment.AnyAsync(
-                            r => r.StudentId == payment.StudentId && r.TermId == payment.TermId);
-                        if (!regAlreadyPaid)
-                            _db.RegistrationFeePayment.Add(new RegistrationFeePayment
-                            {
-                                StudentId = payment.StudentId,
-                                AcademicYearId = payment.AcademicYearId,
-                                TermId = payment.TermId,
-                                PaymentId = payment.Id,
-                                AmountPaid = amount,
-                                PaidAt = payment.PaymentDate,
-                            });
-                        break;
-                    }
+                        StudentId = payment.StudentId,
+                        AcademicYearId = payment.AcademicYearId,
+                        TermId = payment.TermId,
+                        PaymentId = payment.Id,
+                        AmountPaid = amount,
+                        PaidAt = payment.PaymentDate,
+                    });
+                    break;
 
                 case PaymentItemType.ReportBook:
                     {
@@ -650,18 +681,19 @@ public class PaymentOrchestrator : IPaymentOrchestrator
         await PersistStandaloneRecordsAsync(payment, breakdowns, request);
 
         // ── Receipt ───────────────────────────────────────────────────────────
-        // Use MAX(Id)+1 instead of COUNT+1 — COUNT drops when receipts are deleted,
-        // causing duplicate sequence numbers on the next insert.
-        var maxReceiptId  = await _db.Receipt.MaxAsync(r => (int?)r.Id) ?? 0;
-        var receiptNumber = NumberGenerator.ReceiptNumber(DateTime.UtcNow.Year, maxReceiptId + 1);
-        _db.Receipt.Add(new Receipt
+        var issuedAt = DateTime.UtcNow;
+        var receipt = new Receipt
         {
             PaymentId = payment.Id,
-            ReceiptNumber = receiptNumber,
-            IssuedAt = DateTime.UtcNow,
+            ReceiptNumber = $"PENDING-{payment.Id}",
+            IssuedAt = issuedAt,
             IssuedById = _currentUser.UserId
-        });
+        };
+        _db.Receipt.Add(receipt);
         await _db.SaveChangesAsync();
+        receipt.ReceiptNumber = NumberGenerator.ReceiptNumber(issuedAt.Year, receipt.Id);
+        await _db.SaveChangesAsync();
+        await paymentTransaction.CommitAsync();
 
         await _audit.LogAsync("CREATE_PAYMENT", "Payment", payment.Id.ToString(), newValues: new
         {
@@ -823,27 +855,16 @@ public class PaymentOrchestrator : IPaymentOrchestrator
 
                 case PaymentItemType.Trip:
                     // TripSetting.Id was stored in bd.CustomFeeId by the Bd() helper.
-                    // The table has a unique index (StudentId, TripSettingId) — upsert:
-                    // accumulate on the existing row for top-up payments.
                     if (bd.CustomFeeId.HasValue)
                     {
-                        var existingTripRecord = await _db.TripPaymentRecord.FirstOrDefaultAsync(
-                            t => t.StudentId == payment.StudentId && t.TripSettingId == bd.CustomFeeId.Value);
-                        if (existingTripRecord != null)
+                        _db.TripPaymentRecord.Add(new TripPaymentRecord
                         {
-                            existingTripRecord.AmountPaid += bd.AmountPaid;
-                        }
-                        else
-                        {
-                            _db.TripPaymentRecord.Add(new TripPaymentRecord
-                            {
-                                StudentId = payment.StudentId,
-                                TripSettingId = bd.CustomFeeId.Value,
-                                PaymentId = payment.Id,
-                                AmountPaid = bd.AmountPaid,
-                                PaidAt = payment.PaymentDate
-                            });
-                        }
+                            StudentId = payment.StudentId,
+                            TripSettingId = bd.CustomFeeId.Value,
+                            PaymentId = payment.Id,
+                            AmountPaid = bd.AmountPaid,
+                            PaidAt = payment.PaymentDate
+                        });
                     }
                     break;
 
@@ -890,6 +911,7 @@ public class PaymentOrchestrator : IPaymentOrchestrator
             Status          = PaymentStatus.Completed,
             RecordedById    = _currentUser.UserId ?? string.Empty,
         };
+        await using var paymentTransaction = await _db.Database.BeginTransactionAsync();
         _db.Payment.Add(payment);
         await _db.SaveChangesAsync();
 
@@ -904,6 +926,20 @@ public class PaymentOrchestrator : IPaymentOrchestrator
         };
         _db.PaymentBreakdown.Add(breakdown);
         await _db.SaveChangesAsync();
+
+        var issuedAt = DateTime.UtcNow;
+        var receipt = new Receipt
+        {
+            PaymentId = payment.Id,
+            ReceiptNumber = $"PENDING-{payment.Id}",
+            IssuedAt = issuedAt,
+            IssuedById = _currentUser.UserId ?? string.Empty,
+        };
+        _db.Receipt.Add(receipt);
+        await _db.SaveChangesAsync();
+        receipt.ReceiptNumber = NumberGenerator.ReceiptNumber(issuedAt.Year, receipt.Id);
+        await _db.SaveChangesAsync();
+        await paymentTransaction.CommitAsync();
 
         await _audit.LogAsync("ARREARS_PAYMENT", "Payment", payment.Id.ToString(),
             newValues: new { request.StudentId, request.AmountPaid, request.Notes });

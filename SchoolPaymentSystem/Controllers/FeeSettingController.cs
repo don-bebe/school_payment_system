@@ -194,6 +194,25 @@ public class FeeSettingController : BaseController
         return Ok(fee, "Project fee saved.");
     }
 
+    [HttpGet("graduation/{academicYearId:int}")]
+    [Authorize(Policy = "AnyStaff")]
+    [ProducesResponseType(typeof(GraduationFeeSettingDto), 200)]
+    public async Task<IActionResult> GetGraduationFee(int academicYearId)
+    {
+        var fee = await _fees.GetGraduationFeeAsync(academicYearId);
+        if (fee is null) return NotFound(new { message = "No graduation fee configured for this year." });
+        return Ok(fee);
+    }
+
+    [HttpPost("graduation")]
+    [ProducesResponseType(typeof(GraduationFeeSettingDto), 200)]
+    [ProducesResponseType(400)]
+    public async Task<IActionResult> SetGraduationFee([FromBody] SetGraduationFeeRequest request)
+    {
+        var fee = await _fees.SetGraduationFeeAsync(request);
+        return Ok(fee, "Graduation fee saved.");
+    }
+
     // ══════════════════════════════════════════════════════════════════════════
     // UNIFORM ITEMS
     // ══════════════════════════════════════════════════════════════════════════

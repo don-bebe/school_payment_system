@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faPrint, faArrowLeft, faRotateRight, faPen } from "@fortawesome/free-solid-svg-icons";
 import { useAppDispatch, useAppSelector, useToast } from "../../hooks";
-import { fetchReceipt, markReceiptPrinted, selectReceipt } from "../../store/slices/paymentsSlice";
+import { clearReceipt, fetchReceipt, markReceiptPrinted, selectPaymentsError, selectReceipt } from "../../store/slices/paymentsSlice";
 import { fetchSettings, selectSettings } from "../../store/slices/settingsSlice";
 import { selectCurrentUser } from "../../store/slices/authSlice";
 import { LOGO_CREST } from "../../assets/logoAssets";
@@ -321,6 +321,7 @@ export default function ReceiptPage() {
   const navigate = useNavigate();
   const toast    = useToast();
   const receipt  = useAppSelector(selectReceipt);
+  const receiptError = useAppSelector(selectPaymentsError);
   const settings = useAppSelector(selectSettings);
   const currentUser = useAppSelector(selectCurrentUser);
   const [printing, setPrinting]         = useState(false);
@@ -330,6 +331,7 @@ export default function ReceiptPage() {
   const selectedPaper = PAPER_SIZES.find(p => p.id === paperId) ?? PAPER_SIZES[0];
 
   useEffect(() => {
+    dispatch(clearReceipt());
     dispatch(fetchReceipt(Number(id)));
     dispatch(fetchSettings());
   }, [dispatch, id]);
@@ -367,6 +369,16 @@ export default function ReceiptPage() {
       setPrinting(false);
     }
   };
+
+  if (!receipt && receiptError) return (
+    <div className="flex flex-col items-center justify-center py-20 gap-4">
+      <p className="text-sm text-red-600">Could not load receipt: {receiptError}</p>
+      <div className="flex gap-2">
+        <Button variant="secondary" onClick={() => navigate(-1)}>Back</Button>
+        <Button icon={faRotateRight} onClick={() => { dispatch(clearReceipt()); dispatch(fetchReceipt(Number(id))); }}>Retry</Button>
+      </div>
+    </div>
+  );
 
   if (!receipt) return (
     <div className="flex flex-col items-center justify-center py-20 gap-3">

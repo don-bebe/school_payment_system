@@ -93,7 +93,7 @@ public class StudentService : IStudentService
     public async Task<StudentDto> UpdateAsync(int id, UpdateStudentRequest request)
     {
         var student = await _db.Student.FindAsync(id) ?? throw new NotFoundException("Student", id);
-        var old = new { student.FirstName, student.Surname, student.GuardianPhone };
+        var old = StudentAuditSnapshot(student);
 
         student.FirstName = request.FirstName;
         student.Surname = request.Surname;
@@ -146,8 +146,7 @@ public class StudentService : IStudentService
         }
 
         await _db.SaveChangesAsync();
-        await _audit.LogAsync("UPDATE_STUDENT", "Student", id.ToString(), old,
-            new { student.FirstName, student.Surname, student.GuardianPhone });
+        await _audit.LogAsync("UPDATE_STUDENT", "Student", id.ToString(), old, StudentAuditSnapshot(student));
 
         return await GetStudentDtoAsync(id);
     }
@@ -156,6 +155,7 @@ public class StudentService : IStudentService
     {
         var student = await _db.Student.FindAsync(id)
             ?? throw new NotFoundException("Student", id);
+        var old = StudentAuditSnapshot(student);
 
         if (!Enum.TryParse<StudentDeactivationReason>(request.Reason, ignoreCase: true, out var reason))
             throw new ValidationException("reason",
@@ -168,7 +168,8 @@ public class StudentService : IStudentService
 
         await _db.SaveChangesAsync();
         await _audit.LogAsync("DEACTIVATE_STUDENT", "Student", id.ToString(),
-            newValues: new { reason = request.Reason, request.Notes });
+            oldValues: old,
+            newValues: StudentAuditSnapshot(student));
     }
 
     // ── Bulk Enrol ────────────────────────────────────────────────────────────
@@ -1096,4 +1097,27 @@ public class StudentService : IStudentService
                 request.Notes
             });
     }
+
+    private static object StudentAuditSnapshot(Student student) => new
+    {
+        student.Id,
+        student.StudentNumber,
+        student.FirstName,
+        student.Surname,
+        student.DateOfBirth,
+        student.Gender,
+        student.GuardianName,
+        student.GuardianPhone,
+        student.GuardianEmail,
+        student.Address,
+        student.GuardianGroupId,
+        student.IsStaffChild,
+        student.OwesAdmissionFee,
+        student.SkipsGrade6RegistrationArrear,
+        student.EnrollmentDate,
+        student.IsActive,
+        DeactivationReason = student.DeactivationReason.ToString(),
+        student.DeactivatedAt,
+        student.DeactivationNotes
+    };
 }

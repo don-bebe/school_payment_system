@@ -70,6 +70,22 @@ public record SetProjectFeeRequest(
     decimal Amount
 );
 
+public record GraduationFeeSettingDto(
+    int      Id,
+    int      AcademicYearId,
+    string   AcademicYearName,
+    string   Name,
+    decimal  Amount,
+    List<int> GradeIds
+);
+
+public record SetGraduationFeeRequest(
+    int       AcademicYearId,
+    string    Name,
+    decimal   Amount,
+    List<int> GradeIds
+);
+
 // ── Uniform Items ─────────────────────────────────────────────────────────────
 
 public record UniformItemDto(

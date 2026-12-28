@@ -95,6 +95,8 @@ export const FEES = {
   SET_TRANSPORT:  '/fees/transport',
   PROJECT:        (yearId) => `/fees/project/${yearId}`,
   SET_PROJECT:    '/fees/project',
+  GRADUATION:     (yearId) => `/fees/graduation/${yearId}`,
+  SET_GRADUATION: '/fees/graduation',
   // Uniforms
   UNIFORMS:       '/fees/uniforms',
   UNIFORM:        (id) => `/fees/uniforms/${id}`,

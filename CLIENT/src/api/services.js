@@ -108,12 +108,14 @@ export const feesApi = {
   getAdmission:       (yearId) => api.get(FEES.ADMISSION(yearId)),
   getTransport:       (yearId) => api.get(FEES.TRANSPORT(yearId)),
   getProject:         (yearId) => api.get(FEES.PROJECT(yearId)),
+  getGraduation:      (yearId) => api.get(FEES.GRADUATION(yearId)),
   // Standalone settings (SET)
   setRegistration:    (data)   => api.post(FEES.SET_REGISTRATION, data),
   setReportBook:      (data)   => api.post(FEES.SET_REPORT_BOOK, data),
   setAdmission:       (data)   => api.post(FEES.SET_ADMISSION, data),
   setTransport:       (data)   => api.post(FEES.SET_TRANSPORT, data),
   setProject:         (data)   => api.post(FEES.SET_PROJECT, data),
+  setGraduation:      (data)   => api.post(FEES.SET_GRADUATION, data),
   // Uniforms
   getUniforms:        (p)      => api.get(FEES.UNIFORMS, { params: p }),
   createUniform:      (data)   => api.post(FEES.UNIFORMS, data),

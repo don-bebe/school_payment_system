@@ -162,25 +162,24 @@ public class PaymentService : IPaymentService
             Breakdowns            = breakdowns
         };
 
+        await using var paymentTransaction = await _db.Database.BeginTransactionAsync();
         _db.Payment.Add(payment);
         await _db.SaveChangesAsync();
 
-        // Generate receipt
-        // Use MAX(Id)+1 instead of COUNT+1 — COUNT drops when receipts are deleted,
-        // causing duplicate sequence numbers on the next insert.
-        var maxReceiptId  = await _db.Receipt.MaxAsync(r => (int?)r.Id) ?? 0;
-        var receiptNumber = NumberGenerator.ReceiptNumber(DateTime.UtcNow.Year, maxReceiptId + 1);
-
+        var issuedAt = DateTime.UtcNow;
         var receipt = new Receipt
         {
             PaymentId     = payment.Id,
-            ReceiptNumber = receiptNumber,
-            IssuedAt      = DateTime.UtcNow,
+            ReceiptNumber = $"PENDING-{payment.Id}",
+            IssuedAt      = issuedAt,
             IssuedById    = _currentUser.UserId
         };
 
         _db.Receipt.Add(receipt);
         await _db.SaveChangesAsync();
+        receipt.ReceiptNumber = NumberGenerator.ReceiptNumber(issuedAt.Year, receipt.Id);
+        await _db.SaveChangesAsync();
+        await paymentTransaction.CommitAsync();
 
         await _audit.LogAsync("CREATE_PAYMENT", "Payment", payment.Id.ToString(),
             newValues: new { payment.StudentId, payment.AmountPaid, payment.Currency, method.Code, request.Reference });
@@ -220,6 +219,32 @@ public class PaymentService : IPaymentService
     public async Task<ReceiptDto> GetReceiptAsync(int paymentId)
     {
         var payment = await LoadPaymentAsync(paymentId);
+        if (payment.Receipt is null)
+        {
+            var issuedAt = DateTime.UtcNow;
+            var receipt = new Receipt
+            {
+                PaymentId = payment.Id,
+                ReceiptNumber = $"PENDING-{payment.Id}",
+                IssuedAt = issuedAt,
+                IssuedById = _currentUser.UserId ?? payment.RecordedById,
+            };
+
+            _db.Receipt.Add(receipt);
+            try
+            {
+                await _db.SaveChangesAsync();
+                receipt.ReceiptNumber = NumberGenerator.ReceiptNumber(issuedAt.Year, receipt.Id);
+                await _db.SaveChangesAsync();
+                payment.Receipt = receipt;
+            }
+            catch (DbUpdateException)
+            {
+                _db.Entry(receipt).State = EntityState.Detached;
+                payment = await LoadPaymentAsync(paymentId);
+                if (payment.Receipt is null) throw;
+            }
+        }
         return MapReceiptDto(payment);
     }
 
@@ -263,10 +288,8 @@ public class PaymentService : IPaymentService
     // ── Delete Payment ────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Permanently removes a payment and all its associated records.
-    /// This restores any fee balances the payment had covered, allowing the student
-    /// to be billed again. All standalone fee records (transport, project, registration,
-    /// trip, report book, admission, uniform lines) are deleted via EF cascade.
+    /// Marks a payment as deleted while retaining its receipt and audit history.
+    /// Query filters exclude the payment and its accounting records from balances.
     /// </summary>
     public async Task DeletePaymentAsync(int paymentId, string? reason)
     {
@@ -279,23 +302,17 @@ public class PaymentService : IPaymentService
             .Include(p => p.TripPaymentRecords)
             .Include(p => p.ProjectFeePayments)
             .Include(p => p.ReportBookPayments)
-            .Include(p => p.UniformPurchaseLines)
+            .Include(p => p.UniformPurchaseLines).ThenInclude(u => u.UniformItem)
             .Include(p => p.Receipt)
             .Include(p => p.Student)
+            .Include(p => p.Term)
+            .Include(p => p.AcademicYear)
+            .Include(p => p.PaymentMethod)
             .FirstOrDefaultAsync(p => p.Id == paymentId)
             ?? throw new NotFoundException("Payment", paymentId);
 
         // Snapshot for audit
-        var snapshot = new
-        {
-            payment.StudentId,
-            StudentNumber = payment.Student.StudentNumber,
-            payment.AmountPaid,
-            payment.Currency,
-            payment.PaymentDate,
-            BreakdownCount = payment.Breakdowns.Count,
-            Reason = reason
-        };
+        var snapshot = PaymentAuditSnapshot(payment);
 
         // Restore OwesAdmissionFee if this payment covered an admission fee
         if (payment.AdmissionFeePayments.Any())
@@ -304,15 +321,15 @@ public class PaymentService : IPaymentService
             if (student is not null) student.OwesAdmissionFee = true;
         }
 
-        // EF cascade rules handle deletion of Breakdowns, standalone records,
-        // Receipt (PaymentId FK has OnDelete Cascade), UniformPurchaseLines.
-        // SurplusTransfer also cascades from PaymentId.
-        _db.Payment.Remove(payment);
+        payment.IsDeleted = true;
+        payment.DeletedAt = DateTime.UtcNow;
+        payment.DeletedById = _currentUser.UserId;
+        payment.DeleteReason = reason;
         await _db.SaveChangesAsync();
 
         await _audit.LogAsync("DELETE_PAYMENT", "Payment", paymentId.ToString(),
             oldValues: snapshot,
-            newValues: new { Deleted = true, Reason = reason });
+            newValues: new { Deleted = true, payment.DeletedAt, payment.DeletedById, Reason = reason });
     }
 
     // ── Edit / Correct Payment ────────────────────────────────────────────────
@@ -328,11 +345,18 @@ public class PaymentService : IPaymentService
         var payment = await _db.Payment
             .AsSplitQuery()
             .Include(p => p.Breakdowns)
+            .Include(p => p.Student)
+            .Include(p => p.Term)
+            .Include(p => p.AcademicYear)
+            .Include(p => p.PaymentMethod)
+            .Include(p => p.Receipt)
             .Include(p => p.ProjectFeePayments)
             .Include(p => p.RegistrationFeePayments)
             .Include(p => p.ReportBookPayments)
             .Include(p => p.TransportFeePayments)
             .Include(p => p.TripPaymentRecords)
+            .Include(p => p.AdmissionFeePayments)
+            .Include(p => p.UniformPurchaseLines).ThenInclude(u => u.UniformItem)
             .FirstOrDefaultAsync(p => p.Id == paymentId)
             ?? throw new NotFoundException("Payment", paymentId);
 
@@ -346,9 +370,7 @@ public class PaymentService : IPaymentService
                 $"The sum of corrected amounts ({correctedTotal:F2}) must equal the original payment amount ({payment.AmountUsd:F2} USD).");
 
         // Build old-values snapshot for audit
-        var oldBreakdowns = payment.Breakdowns
-            .Select(b => new { b.Id, b.Label, b.AmountPaid })
-            .ToList();
+        var oldValues = PaymentAuditSnapshot(payment);
 
         // Apply corrections to each breakdown line
         foreach (var correction in request.Breakdowns)
@@ -408,8 +430,8 @@ public class PaymentService : IPaymentService
         await _db.SaveChangesAsync();
 
         await _audit.LogAsync("EDIT_PAYMENT", "Payment", paymentId.ToString(),
-            oldValues: new { Breakdowns = oldBreakdowns },
-            newValues: new { Breakdowns = request.Breakdowns, request.CorrectionNotes });
+            oldValues: oldValues,
+            newValues: PaymentAuditSnapshot(payment));
 
         return await GetByIdAsync(paymentId);
     }
@@ -519,4 +541,54 @@ public class PaymentService : IPaymentService
                 u.TotalPrice))
             .ToList());
     }
+
+    private static object PaymentAuditSnapshot(Payment payment) => new
+    {
+        payment.Id,
+        Student = new
+        {
+            payment.StudentId,
+            Name = $"{payment.Student.FirstName} {payment.Student.Surname}",
+            payment.Student.StudentNumber
+        },
+        Term = new { payment.TermId, payment.Term.Name },
+        AcademicYear = new { payment.AcademicYearId, payment.AcademicYear.Name },
+        PaymentMethod = new { payment.PaymentMethodId, payment.PaymentMethod.Name, payment.PaymentMethod.Code },
+        payment.AmountPaid,
+        payment.AmountUsd,
+        payment.Currency,
+        payment.ZigRateUsed,
+        payment.Reference,
+        payment.PrepaymentDescription,
+        payment.PaymentDate,
+        payment.RecordedById,
+        payment.Notes,
+        Status = payment.Status.ToString(),
+        ReceiptNumber = payment.Receipt?.ReceiptNumber,
+        Breakdowns = payment.Breakdowns.Select(b => new
+        {
+            b.Id,
+            ItemType = b.ItemType.ToString(),
+            b.Label,
+            b.AmountDue,
+            b.AmountPaid,
+            Status = b.MonthStatus.ToString(),
+            b.TermMonthId,
+            b.CustomFeeId
+        }).ToList(),
+        RegistrationPayments = payment.RegistrationFeePayments.Select(r => new { r.AcademicYearId, r.TermId, r.AmountPaid }).ToList(),
+        AdmissionPayments = payment.AdmissionFeePayments.Select(a => new { a.AcademicYearId, a.AmountPaid }).ToList(),
+        TransportPayments = payment.TransportFeePayments.Select(t => new { t.TermMonthId, t.AmountPaid }).ToList(),
+        TripPayments = payment.TripPaymentRecords.Select(t => new { t.TripSettingId, t.AmountPaid }).ToList(),
+        ProjectPayments = payment.ProjectFeePayments.Select(p => new { p.AcademicYearId, p.AmountPaid }).ToList(),
+        ReportBookPayments = payment.ReportBookPayments.Select(r => new { r.AcademicYearId, r.AmountPaid, r.IsReplacement }).ToList(),
+        UniformLines = payment.UniformPurchaseLines.Select(u => new
+        {
+            u.UniformItemId,
+            ItemName = u.UniformItem.Name,
+            u.Quantity,
+            u.UnitPrice,
+            u.TotalPrice
+        }).ToList()
+    };
 }

@@ -187,10 +187,9 @@ public class PaymentsController : BaseController
 
     // ── DELETE /api/payments/{id} ─────────────────────────────────────────────
     /// <summary>
-    /// Hard-delete a payment record, restoring all fee balances it covered.
-    /// Use this when a payment was entered incorrectly and must be fully removed.
-    /// All breakdown lines, standalone fee records, and the receipt are deleted.
-    /// Admin only — this is an irreversible financial operation.
+    /// Soft-delete a payment record, retaining the payment, receipt, and audit history.
+    /// Deleted payment records are excluded from normal queries and fee balances.
+    /// Admin only.
     /// </summary>
     [HttpDelete("{id:int}")]
     [Authorize(Policy = "AdminOnly")]
@@ -200,7 +199,7 @@ public class PaymentsController : BaseController
     public async Task<IActionResult> Delete(int id, [FromQuery] string? reason = null)
     {
         await _payments.DeletePaymentAsync(id, reason);
-        return NoContent("Payment deleted and balances restored.");
+        return NoContent("Payment soft-deleted and balances restored.");
     }
 
     // ── GET /api/payments/methods ─────────────────────────────────────────────

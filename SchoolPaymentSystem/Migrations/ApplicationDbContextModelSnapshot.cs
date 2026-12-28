@@ -454,8 +454,7 @@ namespace SchoolPaymentSystem.Migrations
 
                     b.HasIndex("PaymentId");
 
-                    b.HasIndex("StudentId", "AcademicYearId")
-                        .IsUnique();
+                    b.HasIndex("StudentId", "AcademicYearId");
 
                     b.ToTable("AdmissionFeePayment");
                 });
@@ -480,6 +479,38 @@ namespace SchoolPaymentSystem.Migrations
                         .IsUnique();
 
                     b.ToTable("AdmissionFeeSetting");
+                });
+
+            modelBuilder.Entity("SchoolPaymentSystem.Models.fees.GraduationFeeSetting", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AcademicYearId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("ApplicableGradeIds")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcademicYearId")
+                        .IsUnique();
+
+                    b.ToTable("GraduationFeeSetting");
                 });
 
             modelBuilder.Entity("SchoolPaymentSystem.Models.fees.ProjectFeePayment", b =>
@@ -572,8 +603,7 @@ namespace SchoolPaymentSystem.Migrations
 
                     b.HasIndex("TermId");
 
-                    b.HasIndex("StudentId", "TermId")
-                        .IsUnique();
+                    b.HasIndex("StudentId", "TermId");
 
                     b.ToTable("RegistrationFeePayment");
                 });
@@ -867,8 +897,7 @@ namespace SchoolPaymentSystem.Migrations
 
                     b.HasIndex("TripSettingId");
 
-                    b.HasIndex("StudentId", "TripSettingId")
-                        .IsUnique();
+                    b.HasIndex("StudentId", "TripSettingId");
 
                     b.ToTable("TripPaymentRecord");
                 });
@@ -1055,6 +1084,20 @@ namespace SchoolPaymentSystem.Migrations
                         .IsRequired()
                         .HasMaxLength(5)
                         .HasColumnType("varchar(5)");
+
+                    b.Property<string>("DeleteReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeletedById")
+                        .HasMaxLength(450)
+                        .HasColumnType("varchar(450)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
 
                     b.Property<string>("Notes")
                         .HasColumnType("longtext");
@@ -1799,6 +1842,17 @@ namespace SchoolPaymentSystem.Migrations
                     b.HasOne("SchoolPaymentSystem.Models.term.AcademicYear", "AcademicYear")
                         .WithOne("AdmissionFeeSetting")
                         .HasForeignKey("SchoolPaymentSystem.Models.fees.AdmissionFeeSetting", "AcademicYearId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AcademicYear");
+                });
+
+            modelBuilder.Entity("SchoolPaymentSystem.Models.fees.GraduationFeeSetting", b =>
+                {
+                    b.HasOne("SchoolPaymentSystem.Models.term.AcademicYear", "AcademicYear")
+                        .WithMany()
+                        .HasForeignKey("AcademicYearId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

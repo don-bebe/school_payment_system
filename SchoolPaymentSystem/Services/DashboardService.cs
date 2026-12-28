@@ -13,14 +13,17 @@ public class DashboardService : IDashboardService
     public async Task<DashboardSummaryDto> GetSummaryAsync()
     {
         // ── Active term / year ────────────────────────────────────────────────
-        var activeTerm = await _db.Term.AsNoTracking()
-            .Include(t => t.AcademicYear)
-            .FirstOrDefaultAsync(t => t.IsActive);
+        var activeYear = await _db.AcademicYear.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.IsActive);
+        var activeTerm = activeYear is null
+            ? null
+            : await _db.Term.AsNoTracking()
+                .FirstOrDefaultAsync(t => t.IsActive && t.AcademicYearId == activeYear.Id);
 
-        var termName = activeTerm?.Name               ?? "No active term";
-        var yearName = activeTerm?.AcademicYear?.Name ?? "—";
+        var termName = activeTerm?.Name ?? "No active term";
+        var yearName = activeYear?.Name  ?? "—";
         var termId   = activeTerm?.Id;
-        var yearId   = activeTerm?.AcademicYearId;
+        var yearId   = activeYear?.Id;
 
         // ── Students ──────────────────────────────────────────────────────────
         var totalStudents  = await _db.Student.CountAsync();

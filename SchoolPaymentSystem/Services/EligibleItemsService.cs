@@ -221,6 +221,22 @@ public class EligibleItemsService : IEligibleItemsService
                         fee.Amount, fee.Id, null, IsCompulsory: false, AlreadyPaid: false));
             }
 
+            var graduationFee = await _db.GraduationFeeSetting.AsNoTracking()
+                .FirstOrDefaultAsync(g => g.AcademicYearId == academicYearId);
+            if (graduationFee is not null && graduationFee.GetApplicableGradeIds().Contains(gradeHistory.GradeId))
+            {
+                var graduationPaid = await _db.PaymentBreakdown
+                    .Where(pb => pb.Payment.StudentId == studentId
+                              && pb.Payment.AcademicYearId == academicYearId
+                              && pb.Payment.Status == PaymentStatus.Completed
+                              && pb.ItemType == PaymentItemType.GraduationFee)
+                    .SumAsync(pb => (decimal?)pb.AmountPaid) ?? 0m;
+                var graduationRemaining = Math.Max(0m, graduationFee.Amount - graduationPaid);
+                if (graduationRemaining > 0.001m)
+                    items.Add(new EligibleItemDto(PaymentItemType.GraduationFee,
+                        graduationFee.Name, graduationRemaining, null, null, false, false));
+            }
+
             // 9. Trips — optional
             // Use balance tracking so partial trip payments are supported:
             // sum what has been paid and only show the remaining balance.

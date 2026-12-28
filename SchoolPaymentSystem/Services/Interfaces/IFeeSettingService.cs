@@ -31,6 +31,9 @@ public interface IFeeSettingService
     Task<ProjectFeeSettingDto>  SetProjectFeeAsync(SetProjectFeeRequest request);
     Task<ProjectFeeSettingDto?> GetProjectFeeAsync(int academicYearId);
 
+    Task<GraduationFeeSettingDto>  SetGraduationFeeAsync(SetGraduationFeeRequest request);
+    Task<GraduationFeeSettingDto?> GetGraduationFeeAsync(int academicYearId);
+
     // ── Uniform items ─────────────────────────────────────────────────────────
     Task<UniformItemDto>       CreateUniformItemAsync(CreateUniformItemRequest request);
     Task<UniformItemDto>       UpdateUniformItemAsync(int id, UpdateUniformItemRequest request);
