@@ -86,6 +86,37 @@ public class EligibleItemsService : IEligibleItemsService
                     sportsAmount, null, firstMonth?.Id, IsCompulsory: true, AlreadyPaid: false));
         }
 
+        // Grade 7 registration fee — independent of whether a TermFee exists.
+        int? feeTargetYearId = gradeLevel == Grade7Level ? academicYearId : null;
+        var registrationSetting = feeTargetYearId.HasValue
+            ? await _db.RegistrationFeeSetting.AsNoTracking()
+                .FirstOrDefaultAsync(r => r.AcademicYearId == feeTargetYearId.Value)
+            : null;
+
+        if (registrationSetting is not null && feeTargetYearId.HasValue)
+        {
+            var totalPaid = await _db.RegistrationFeePayment
+                .Where(r => r.StudentId == studentId
+                         && r.AcademicYearId == feeTargetYearId.Value
+                         && r.Payment.Status == PaymentStatus.Completed)
+                .SumAsync(r => (decimal?)r.AmountPaid) ?? 0m;
+
+            totalPaid += await _db.PaymentBreakdown
+                .Where(pb => pb.Payment.StudentId == studentId
+                          && pb.Payment.Status == PaymentStatus.Completed
+                          && (pb.FeeAcademicYearId == feeTargetYearId
+                              || (!pb.FeeAcademicYearId.HasValue && pb.Payment.AcademicYearId == feeTargetYearId))
+                          && (pb.ItemType == PaymentItemType.RegistrationFee
+                              || pb.ItemType == PaymentItemType.ZimsecFee
+                              || pb.ItemType == PaymentItemType.CenterFee))
+                .SumAsync(pb => (decimal?)pb.AmountPaid) ?? 0m;
+
+            var remaining = Math.Max(0m, registrationSetting.Amount - totalPaid);
+            if (remaining > 0.001m)
+                items.Add(new EligibleItemDto(PaymentItemType.RegistrationFee,
+                    "Registration Fee", remaining, null, null, false, false, feeTargetYearId));
+        }
+
         // 3. Tuition — handled by fee rules service
         if (termFee is not null)
         {
@@ -123,42 +154,6 @@ public class EligibleItemsService : IEligibleItemsService
                 if (!alreadyPaid)
                     items.Add(new EligibleItemDto(PaymentItemType.ReportBook, "Report Book",
                         reportBookSetting.Amount, null, null, IsCompulsory: false, AlreadyPaid: false));
-            }
-
-            // Grade 7 registration fee — entered once per academic year.
-            int? feeTargetYearId = null;
-            if (gradeLevel == Grade7Level)
-            {
-                feeTargetYearId = academicYearId;
-            }
-
-            var registrationSetting = feeTargetYearId.HasValue
-                ? await _db.RegistrationFeeSetting.AsNoTracking()
-                    .FirstOrDefaultAsync(r => r.AcademicYearId == feeTargetYearId.Value)
-                : null;
-
-            if (registrationSetting is not null && feeTargetYearId.HasValue)
-            {
-                var totalPaid = await _db.RegistrationFeePayment
-                    .Where(r => r.StudentId == studentId
-                             && r.AcademicYearId == feeTargetYearId.Value
-                             && r.Payment.Status == PaymentStatus.Completed)
-                    .SumAsync(r => (decimal?)r.AmountPaid) ?? 0m;
-
-                totalPaid += await _db.PaymentBreakdown
-                    .Where(pb => pb.Payment.StudentId == studentId
-                              && pb.Payment.Status == PaymentStatus.Completed
-                              && (pb.FeeAcademicYearId == feeTargetYearId
-                                  || (!pb.FeeAcademicYearId.HasValue && pb.Payment.AcademicYearId == feeTargetYearId))
-                              && (pb.ItemType == PaymentItemType.RegistrationFee
-                                  || pb.ItemType == PaymentItemType.ZimsecFee
-                                  || pb.ItemType == PaymentItemType.CenterFee))
-                    .SumAsync(pb => (decimal?)pb.AmountPaid) ?? 0m;
-
-                var remaining = Math.Max(0m, registrationSetting.Amount - totalPaid);
-                if (remaining > 0.001m)
-                    items.Add(new EligibleItemDto(PaymentItemType.RegistrationFee,
-                        "Registration Fee", remaining, null, null, false, false, feeTargetYearId));
             }
 
             // 6. Transport — optional, one item per unpaid term month
@@ -225,7 +220,9 @@ public class EligibleItemsService : IEligibleItemsService
             // 8. Custom fees — optional
             var customFees = await _db.TermCustomFee.AsNoTracking()
                 .Include(c => c.TermFee)
-                .Where(c => c.TermFee.TermId == termId && c.IsActive)
+                .Where(c => c.TermFee.TermId == termId
+                         && c.TermFee.GradeId == gradeHistory.GradeId
+                         && c.IsActive)
                 .ToListAsync();
 
             foreach (var fee in customFees)
