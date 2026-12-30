@@ -87,9 +87,8 @@ export function RegistrationFeeCard({ yearId }) {
   const toast = useToast();
   const [years, setYears] = useState([]);
   const [settingYearId, setSettingYearId] = useState(yearId ? String(yearId) : '');
-  const [zimsecAmount, setZimsecAmount] = useState('');
-  const [centerAmount, setCenterAmount] = useState('');
   const [saving, setSaving] = useState(false);
+  const [registrationAmount, setRegistrationAmount] = useState('');
 
   useEffect(() => {
     academicApi.getYears()
@@ -106,14 +105,12 @@ export function RegistrationFeeCard({ yearId }) {
     try {
       const response = await feesApi.getRegistration(settingYearId);
       const setting = response?.data?.data ?? response?.data;
-      setZimsecAmount(String(setting.amount ?? ''));
-      setCenterAmount(String(setting.centerAmount ?? ''));
+      setRegistrationAmount(String(setting.amount ?? ''));
     } catch (error) {
       if (error?.response?.status === 404) {
-        setZimsecAmount('');
-        setCenterAmount('');
+        setRegistrationAmount('');
       } else {
-        toast.error(error?.response?.data?.message ?? 'Could not load Grade 7 exam fees.');
+        toast.error(error?.response?.data?.message ?? 'Could not load the Grade 7 registration fee.');
       }
     }
   }, [settingYearId, toast]);
@@ -121,37 +118,35 @@ export function RegistrationFeeCard({ yearId }) {
   useEffect(() => { load(); }, [load]);
 
   const save = async () => {
-    const zimsec = Number(zimsecAmount);
-    const center = Number(centerAmount);
-    if (!Number.isFinite(zimsec) || zimsec < 0 || !Number.isFinite(center) || center < 0) {
-      toast.error('Enter valid non-negative amounts for both fees.');
+    const amount = Number(registrationAmount);
+    if (!Number.isFinite(amount) || amount < 0) {
+      toast.error('Enter a valid non-negative registration fee.');
       return;
     }
     setSaving(true);
     try {
-      await feesApi.setRegistration({ academicYearId: Number(settingYearId), amount: zimsec, centerAmount: center });
-      toast.success('Grade 7 exam fees saved.');
+      await feesApi.setRegistration({ academicYearId: Number(settingYearId), amount });
+      toast.success('Grade 7 registration fee saved.');
       await load();
     } catch (error) {
-      toast.error(error?.response?.data?.message ?? 'Failed to save Grade 7 exam fees.');
+      toast.error(error?.response?.data?.message ?? 'Failed to save the registration fee.');
     } finally { setSaving(false); }
   };
 
   return (
     <Card>
-      <CardHeader title="Grade 7 Exam Fees" subtitle="ZIMSEC and Center fees are charged only in Grade 7. Previous registration payments apply to ZIMSEC first, then Center." />
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-3xl">
+      <CardHeader title="Grade 7 Registration Fee" subtitle="Set this once for the academic year. The remaining balance is calculated automatically for each Grade 7 student, including students who already paid partially." />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
         <FormField label="Academic year">
           <Select options={years.map(year => ({ value: year.id, label: year.name }))} value={settingYearId} onChange={event => setSettingYearId(event.target.value)} placeholder="Select year" />
         </FormField>
-        <FormField label="ZIMSEC Fee (USD)">
-          <Input type="number" min="0" step="0.01" value={zimsecAmount} onChange={event => setZimsecAmount(event.target.value)} placeholder="0.00" />
-        </FormField>
-        <FormField label="Center Fee (USD)">
-          <Input type="number" min="0" step="0.01" value={centerAmount} onChange={event => setCenterAmount(event.target.value)} placeholder="0.00" />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+        <FormField label="Registration Fee (USD)">
+          <Input type="number" min="0" step="0.01" value={registrationAmount} onChange={event => setRegistrationAmount(event.target.value)} placeholder="0.00" />
         </FormField>
       </div>
-      <Button className="mt-3" size="sm" icon={faCheck} loading={saving} onClick={save} disabled={!settingYearId}>Save Exam Fees</Button>
+      <Button className="mt-3" size="sm" icon={faCheck} loading={saving} onClick={save} disabled={!settingYearId}>Save Registration Fee</Button>
     </Card>
   );
 }

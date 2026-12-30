@@ -22,8 +22,6 @@ import Modal from '../../components/ui/Modal';
 const ITEM = {
   ADMISSION:    'AdmissionFee',
   REGISTRATION: 'RegistrationFee',
-  ZIMSEC:       'ZimsecFee',
-  CENTER:       'CenterFee',
   SPORTS:       'SportsLevy',
   TUITION:      'Tuition',
   REPORT_BOOK:  'ReportBook',
@@ -40,7 +38,7 @@ const ITEM = {
 const PRIORITY_ORDER = [
   ITEM.ADMISSION, ITEM.SPORTS, ITEM.TUITION, ITEM.REPORT_BOOK,
   ITEM.CUSTOM, ITEM.PROJECT, ITEM.TRANSPORT, ITEM.TRIP,
-  ITEM.UNIFORM, ITEM.REGISTRATION, ITEM.ZIMSEC, ITEM.CENTER, ITEM.GRADUATION, ITEM.EXTENSION,
+  ITEM.UNIFORM, ITEM.REGISTRATION, ITEM.GRADUATION, ITEM.EXTENSION,
 ];
 
 // Human-readable group labels for display
@@ -55,8 +53,6 @@ const GROUP_LABELS = {
   [ITEM.TRIP]:         'Trips',
   [ITEM.UNIFORM]:      'Uniform',
   [ITEM.REGISTRATION]: 'Registration',
-  [ITEM.ZIMSEC]:       'ZIMSEC Fee',
-  [ITEM.CENTER]:       'Center Fee',
   [ITEM.EXTENSION]:    'Extension Month Fees',
   [ITEM.GRADUATION]:   'Graduation Fee',
 };

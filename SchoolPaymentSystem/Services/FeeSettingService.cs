@@ -84,12 +84,11 @@ public class FeeSettingService : IFeeSettingService
 
     public async Task<RegistrationFeeSettingDto> SetRegistrationFeeAsync(SetRegistrationFeeRequest request)
     {
-        ValidateAmount(request.Amount, "ZIMSEC fee");
-        ValidateAmount(request.CenterAmount, "Center fee");
+        ValidateAmount(request.Amount, "registration fee");
 
         var existing = await _db.RegistrationFeeSetting
             .FirstOrDefaultAsync(r => r.AcademicYearId == request.AcademicYearId);
-        object? old = existing is null ? null : new { existing.Id, existing.AcademicYearId, existing.Amount, existing.CenterAmount };
+        object? old = existing is null ? null : new { existing.Id, existing.AcademicYearId, existing.Amount };
 
         if (existing is null)
         {
@@ -98,10 +97,9 @@ public class FeeSettingService : IFeeSettingService
         }
 
         existing.Amount = request.Amount;
-        existing.CenterAmount = request.CenterAmount;
         await _db.SaveChangesAsync();
         await _audit.LogAsync("SET_REGISTRATION_FEE", "RegistrationFeeSetting",
-            existing.Id.ToString(), old, new { existing.Id, existing.AcademicYearId, existing.Amount, existing.CenterAmount });
+            existing.Id.ToString(), old, new { existing.Id, existing.AcademicYearId, existing.Amount });
 
         return await GetRegistrationFeeDtoAsync(existing.Id);
     }
@@ -114,7 +112,7 @@ public class FeeSettingService : IFeeSettingService
 
         return entity is null ? null
             : new RegistrationFeeSettingDto(entity.Id, entity.AcademicYearId,
-                entity.AcademicYear.Name, entity.Amount, entity.CenterAmount);
+                entity.AcademicYear.Name, entity.Amount);
     }
 
     // ── Report book ───────────────────────────────────────────────────────────

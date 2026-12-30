@@ -5,6 +5,15 @@ using SchoolPaymentSystem.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// The installer may start the API while its Windows service is already running.
+// If this API is already responding on port 5221, exit cleanly instead of
+// letting Kestrel fail with an address-in-use exception.
+if (await IsApiAlreadyListeningAsync())
+{
+    Console.WriteLine("School Payment API is already running on port 5221.");
+    return;
+}
+
 // ── Windows Service support (only activated when actually running as a service)
 // Safe to keep on Linux — it does nothing when not running as a Windows service
 if (OperatingSystem.IsWindows())
@@ -127,3 +136,22 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+static async Task<bool> IsApiAlreadyListeningAsync()
+{
+    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(1) };
+
+    try
+    {
+        using var response = await client.GetAsync("http://127.0.0.1:5221/swagger/index.html");
+        return response.IsSuccessStatusCode;
+    }
+    catch (HttpRequestException)
+    {
+        return false;
+    }
+    catch (TaskCanceledException)
+    {
+        return false;
+    }
+}

@@ -21,8 +21,6 @@ const FEE_LABELS = {
   Trip:            'Trip',
   ProjectFee:      'Project Fee',
   RegistrationFee: 'Registration Fee',
-  ZimsecFee:       'ZIMSEC Fee',
-  CenterFee:       'Center Fee',
   ReportBook:      'Report Book',
   AdmissionFee:    'Admission Fee',
   CustomFee:       'Custom Fee',

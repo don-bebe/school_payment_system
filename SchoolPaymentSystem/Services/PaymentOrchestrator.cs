@@ -93,8 +93,9 @@ public class PaymentOrchestrator : IPaymentOrchestrator
             .FirstOrDefaultAsync(h => h.StudentId == request.StudentId && h.AcademicYearId == request.AcademicYearId)
             ?? throw new BusinessRuleException("Student has no grade assignment for this academic year.");
 
-        if (request.SelectedItems?.Any(i => i.ItemType == PaymentItemType.RegistrationFee) == true)
-            throw new BusinessRuleException("Registration Fee has been replaced by the Grade 7 ZIMSEC and Center fees.");
+        if (request.SelectedItems?.Any(i => i.ItemType == PaymentItemType.RegistrationFee) == true
+            && gradeHistory.Grade.Level != Grade7Level)
+            throw new BusinessRuleException("Registration Fee is only payable by Grade 7 students.");
         if (gradeHistory.Grade.Level != Grade7Level
             && request.SelectedItems?.Any(i => i.ItemType == PaymentItemType.ProjectFee) == true)
             throw new BusinessRuleException("Project Fee can only be paid in Grade 7.");
@@ -418,89 +419,45 @@ public class PaymentOrchestrator : IPaymentOrchestrator
             }
         }
 
-        // 10. Grade 7 ZIMSEC and Center fees. Legacy registration payments are
-        // applied as credit to ZIMSEC first, then Center.
-        var selectedGrade7Fees = selected.Where(i =>
-            i.ItemType == PaymentItemType.ZimsecFee || i.ItemType == PaymentItemType.CenterFee)
-            .OrderBy(i => i.ItemType == PaymentItemType.ZimsecFee ? 0 : 1)
-            .ToList();
-        int? feeTargetYearId = null;
-        if (selectedGrade7Fees.Count > 0)
+        // 10. Grade 7 registration fee — one annual fee, partial payments allowed.
+        var selectedRegistrationFee = selected
+            .FirstOrDefault(i => i.ItemType == PaymentItemType.RegistrationFee);
+        if (selectedRegistrationFee is not null && remaining > 0)
         {
-            var targetYearIds = selectedGrade7Fees
-                .Select(i => i.TargetAcademicYearId ?? request.AcademicYearId)
-                .Distinct()
-                .ToList();
-            if (targetYearIds.Count != 1)
-                throw new BusinessRuleException("ZIMSEC and Center fees must target the same academic year.");
-            feeTargetYearId = targetYearIds[0];
+            var targetYearId = selectedRegistrationFee.TargetAcademicYearId ?? request.AcademicYearId;
+            if (targetYearId != request.AcademicYearId)
+                throw new BusinessRuleException("Grade 7 registration fees must target the student's current academic year.");
 
-            if (gradeHistory.Grade.Level == Grade7Level)
-            {
-                if (feeTargetYearId != request.AcademicYearId)
-                    throw new BusinessRuleException("Grade 7 exam fees must target the student's current academic year.");
-            }
-            else if (gradeHistory.Grade.Level == Grade6Level)
-            {
-                var lastTermNumber = await _db.Term.AsNoTracking()
-                    .Where(t => t.AcademicYearId == request.AcademicYearId)
-                    .MaxAsync(t => (int?)t.TermNumber);
-                var currentYear = await _db.AcademicYear.AsNoTracking()
-                    .Where(y => y.Id == request.AcademicYearId)
-                    .Select(y => new { y.Year })
-                    .FirstOrDefaultAsync();
-                var nextYearId = currentYear is null ? null : await _db.AcademicYear.AsNoTracking()
-                    .Where(y => y.Year > currentYear.Year)
-                    .OrderBy(y => y.Year)
-                    .Select(y => (int?)y.Id)
-                    .FirstOrDefaultAsync();
-                if (lastTermNumber != term.TermNumber || nextYearId != feeTargetYearId)
-                    throw new BusinessRuleException("Grade 6 students may pay next year's Grade 7 exam fees only in the final term.");
-            }
-            else
-            {
-                throw new BusinessRuleException("ZIMSEC and Center fees are only payable by Grade 7 students or Grade 6 students in their final term paying next year's fees.");
-            }
-        }
-
-        if (selectedGrade7Fees.Count > 0 && remaining > 0)
-        {
-            var s = await _db.RegistrationFeeSetting.AsNoTracking()
-                .FirstOrDefaultAsync(r => r.AcademicYearId == feeTargetYearId);
-            if (s is null)
-                throw new BusinessRuleException("ZIMSEC and Center fees are not configured for this academic year.");
+            var setting = await _db.RegistrationFeeSetting.AsNoTracking()
+                .FirstOrDefaultAsync(r => r.AcademicYearId == targetYearId);
+            if (setting is null)
+                throw new BusinessRuleException("Registration Fee is not configured for this academic year.");
 
             var legacyPaid = await _db.RegistrationFeePayment
-                .Where(r => r.StudentId == request.StudentId && r.Payment.Status == PaymentStatus.Completed)
+                .Where(r => r.StudentId == request.StudentId
+                         && r.AcademicYearId == targetYearId
+                         && r.Payment.Status == PaymentStatus.Completed)
                 .SumAsync(r => (decimal?)r.AmountPaid) ?? 0m;
-            var splitFeePaid = await _db.PaymentBreakdown
+
+            var breakdownPaid = await _db.PaymentBreakdown
                 .Where(pb => pb.Payment.StudentId == request.StudentId
                           && pb.Payment.Status == PaymentStatus.Completed
-                          && (pb.FeeAcademicYearId == feeTargetYearId
-                              || (!pb.FeeAcademicYearId.HasValue && pb.Payment.AcademicYearId == feeTargetYearId))
-                          && (pb.ItemType == PaymentItemType.ZimsecFee || pb.ItemType == PaymentItemType.CenterFee))
+                          && (pb.FeeAcademicYearId == targetYearId
+                              || (!pb.FeeAcademicYearId.HasValue && pb.Payment.AcademicYearId == targetYearId))
+                          && (pb.ItemType == PaymentItemType.RegistrationFee
+                              || pb.ItemType == PaymentItemType.ZimsecFee
+                              || pb.ItemType == PaymentItemType.CenterFee))
                 .SumAsync(pb => (decimal?)pb.AmountPaid) ?? 0m;
-            var totalPaid = legacyPaid + splitFeePaid;
-            var zimsecRemaining = Math.Max(0m, s.Amount - totalPaid);
-            var combinedRemaining = Math.Max(0m, s.Amount + s.CenterAmount - totalPaid);
-            var centerRemaining = Math.Max(0m, combinedRemaining - zimsecRemaining);
 
-            foreach (var feeItem in selectedGrade7Fees)
-            {
-                var feeRemaining = feeItem.ItemType == PaymentItemType.ZimsecFee
-                    ? zimsecRemaining
-                    : centerRemaining;
-                if (feeRemaining <= 0.001m)
-                    throw new BusinessRuleException($"The {feeItem.ItemType} has already been paid in full.");
+            var remainingFee = Math.Max(0m, setting.Amount - legacyPaid - breakdownPaid);
+            if (remainingFee <= 0.001m)
+                throw new BusinessRuleException("The Registration Fee has already been paid in full.");
 
-                decimal alloc = EffectiveCap(selected, feeItem.ItemType, feeRemaining, remaining);
-                remaining -= alloc;
-                var feeBreakdown = Bd(feeItem.ItemType,
-                    feeItem.ItemType == PaymentItemType.ZimsecFee ? "ZIMSEC Fee" : "Center Fee",
-                    feeRemaining, alloc);
-                feeBreakdown.FeeAcademicYearId = feeTargetYearId;
-                breakdowns.Add(feeBreakdown);
-            }
+            decimal alloc = EffectiveCap(selected, PaymentItemType.RegistrationFee, remainingFee, remaining);
+            remaining -= alloc;
+            var feeBreakdown = Bd(PaymentItemType.RegistrationFee, "Registration Fee", remainingFee, alloc);
+            feeBreakdown.FeeAcademicYearId = targetYearId;
+            breakdowns.Add(feeBreakdown);
         }
 
         if (selectedTypes.Contains(PaymentItemType.GraduationFee) && remaining > 0)
