@@ -41,7 +41,8 @@ public record SelectedFeeItem(
     /// For Transport: optional date the student starts riding (mid-month starts).
     /// Stored on the TransportFeePayment record for reporting.
     /// </summary>
-    DateTime? TransportStartDate = null
+    DateTime? TransportStartDate = null,
+    int? TargetAcademicYearId = null
 );
 
 public record UniformSelection(int UniformItemId, int Quantity);

@@ -54,7 +54,6 @@ function StudentForm({
     isStaffChild: false,
     guardianGroupId: "",
     owesAdmissionFee: false,
-    skipsGrade6RegistrationArrear: false,
     ...initialData,
   });
   const [errors, setErrors] = useState({});
@@ -100,7 +99,6 @@ function StudentForm({
         : null,
       isStaffChild: !!form.isStaffChild,
       owesAdmissionFee: !!form.owesAdmissionFee,
-      skipsGrade6RegistrationArrear: !!form.skipsGrade6RegistrationArrear,
     });
   };
 
@@ -400,30 +398,6 @@ function StudentForm({
           </FormField>
         )}
 
-        {/* Grade 6 registration arrear — shown for both new enrol and edit */}
-        <FormField
-          label="Grade 6 Registration Fee"
-          hint="Tick if this student is enrolling directly into Grade 7 (or higher) and has never attended Grade 6 at this school. Prevents the system from charging a double registration fee as a Grade 6 arrear."
-        >
-          <label className="flex items-center gap-3 mt-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={!!form.skipsGrade6RegistrationArrear}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, skipsGrade6RegistrationArrear: e.target.checked }))
-              }
-              className="w-4 h-4 rounded accent-blue-600"
-            />
-            <span className="text-sm text-slate-700">
-              Student started at Grade 7 (skipped Grade 6 here)
-            </span>
-          </label>
-          {!!form.skipsGrade6RegistrationArrear && (
-            <p className="text-xs text-emerald-600 mt-1 ml-7">
-              ✓ Registration fee will be charged once only — no Grade 6 arrear will be applied.
-            </p>
-          )}
-        </FormField>
       </div>
 
       <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-slate-100">
@@ -634,7 +608,6 @@ export function EditStudentPage() {
             isStaffChild: !!student.isStaffChild,
             guardianGroupId: student.guardianGroupId ?? "",
             owesAdmissionFee: !!student.owesAdmissionFee,
-            skipsGrade6RegistrationArrear: !!student.skipsGrade6RegistrationArrear,
           }}
           onSubmit={handleSubmit}
           loading={loading}

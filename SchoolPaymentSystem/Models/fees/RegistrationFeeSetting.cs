@@ -13,6 +13,7 @@ public class RegistrationFeeSetting
     public int     Id             { get; set; }
     public int     AcademicYearId { get; set; }
     public decimal Amount         { get; set; }
+    public decimal CenterAmount   { get; set; }
 
     // ── Navigation ──────────────────────────────────────────────────────────
     public AcademicYear AcademicYear { get; set; } = null!;

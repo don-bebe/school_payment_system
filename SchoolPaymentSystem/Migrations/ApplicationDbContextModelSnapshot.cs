@@ -622,6 +622,9 @@ namespace SchoolPaymentSystem.Migrations
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<decimal>("CenterAmount")
+                        .HasColumnType("decimal(18,2)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AcademicYearId")
@@ -1161,6 +1164,9 @@ namespace SchoolPaymentSystem.Migrations
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<int?>("CustomFeeId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("FeeAcademicYearId")
                         .HasColumnType("int");
 
                     b.Property<int>("ItemType")

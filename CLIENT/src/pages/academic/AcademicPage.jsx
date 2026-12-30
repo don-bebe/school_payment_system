@@ -3,7 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faPlus, faCheck, faPen,
   faMoneyBillWave, faLayerGroup,
-  faIdCard, faBook, faDoorOpen, faBus, faFlask,
+  faBook, faDoorOpen, faBus, faFlask,
   faShirt, faPlaneUp, faTrash, faCalendarDays, faChevronDown, faChevronUp,
   faCalendarPlus, faToggleOn, faToggleOff,
 } from '@fortawesome/free-solid-svg-icons';
@@ -14,6 +14,7 @@ import {
   selectGrades, selectYears, selectActiveYear, selectTerms, selectActiveTerm, selectTermFees,
 } from '../../store/slices/academicSlice';
 import { feesApi, academicApi } from '../../api/services';
+import { RegistrationFeeCard, TermCustomFeesCard } from '../admin/FeeConfigPage';
 import { SectionHeader, Card, CardHeader } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Input, Select, FormField } from '../../components/forms/FormControls';
@@ -1353,11 +1354,7 @@ export default function AcademicPage() {
             </div>
           ) : (
             <div className="space-y-4">
-              <AmountSettingCard
-                icon={faIdCard} title="Registration Fee"
-                subtitle="Grade 6 (once/year) and Grade 7 (Terms 1 & 2 only)"
-                yearId={activeYear.id} getter={feesApi.getRegistration} setter={feesApi.setRegistration}
-              />
+              <RegistrationFeeCard yearId={activeYear.id} />
               <AmountSettingCard
                 icon={faBook} title="Report Book Fee"
                 subtitle="Compulsory for new enrolments; students can buy replacements"
@@ -1376,9 +1373,10 @@ export default function AcademicPage() {
               />
               <AmountSettingCard
                 icon={faFlask} title="Project Fee"
-                subtitle="Grade 6 &amp; 7 — students may start paying in Grade 6 and complete in Grade 7"
+                subtitle="Payable in Grade 7 only"
                 yearId={activeYear.id} getter={feesApi.getProject} setter={feesApi.setProject}
               />
+              <TermCustomFeesCard terms={terms} />
               <UniformItemsCard />
               <TripsCard terms={terms} />
               <TermExtensionCard terms={terms} />

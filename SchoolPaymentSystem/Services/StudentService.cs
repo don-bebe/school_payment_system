@@ -67,7 +67,6 @@ public class StudentService : IStudentService
             IsStaffChild = request.IsStaffChild,
             GuardianGroupId = request.GuardianGroupId,
             OwesAdmissionFee = request.OwesAdmissionFee,
-            SkipsGrade6RegistrationArrear = request.SkipsGrade6RegistrationArrear,
             GradeHistories =
             [
                 new StudentGradeHistory
@@ -109,7 +108,6 @@ public class StudentService : IStudentService
         // the payment flow — don't let an edit overwrite a paid status back to true
         // unless the user explicitly ticks the box.
         student.OwesAdmissionFee = request.OwesAdmissionFee;
-        student.SkipsGrade6RegistrationArrear = request.SkipsGrade6RegistrationArrear;
 
         // ── Grade correction: if a grade + academic year are supplied, update the
         //    StudentGradeHistory for that year. This fixes the case where a student
@@ -305,6 +303,10 @@ public class StudentService : IStudentService
             q = q.Where(s => s.IsActive == request.IsActive.Value);
         else
             q = q.Where(s => s.IsActive);  // default: only active students
+
+        if (request.IsActive != false)
+            q = q.Where(s => !s.GradeHistories.Any(h =>
+                h.AcademicYearId == request.AcademicYearId && h.IsGraduated));
 
         var total = await q.CountAsync();
         var items = await q
@@ -801,11 +803,6 @@ public class StudentService : IStudentService
                 h => h.StudentId == history.StudentId && h.AcademicYearId == toYearId);
             if (alreadyExists) continue;
 
-            // If the student is moving into Grade 7 and has SkipsGrade6RegistrationArrear = false,
-            // but they were a normal Grade 6 student here, the flag stays false (correct — they owe the arrear).
-            // If they somehow had the flag set on their student record we preserve it automatically
-            // because SkipsGrade6RegistrationArrear is on the Student, not StudentGradeHistory.
-
             _db.StudentGradeHistory.Add(new StudentGradeHistory
             {
                 StudentId      = history.StudentId,
@@ -868,7 +865,6 @@ public class StudentService : IStudentService
             s.IsStaffChild,
             s.GuardianGroupId,
             s.OwesAdmissionFee,
-            s.SkipsGrade6RegistrationArrear,
             s.DeactivationReason.ToString(),
             s.DeactivationNotes,
             s.DeactivatedAt,
@@ -888,7 +884,7 @@ public class StudentService : IStudentService
                 .ThenInclude(h => h.Grade)
             .Include(s => s.GradeHistories)
                 .ThenInclude(h => h.AcademicYear)
-            .Where(s => !s.IsActive)
+            .Where(s => !s.IsActive || s.GradeHistories.Any(h => h.IsGraduated))
             .OrderBy(s => s.Surname).ThenBy(s => s.FirstName)
             .ToListAsync();
 
@@ -914,7 +910,10 @@ public class StudentService : IStudentService
                 .SumAsync(pb => (decimal?)pb.AmountPaid) ?? 0m;
 
             // Compute total tuition due across all years/terms
-            var histories = student.GradeHistories.Where(h => h.IsActive || h.IsGraduated).ToList();
+            var histories = student.GradeHistories
+                .Where(h => h.IsActive || (h.IsGraduated && !student.GradeHistories.Any(other =>
+                    other.IsGraduated && other.GradeId == h.GradeId && other.AcademicYearId < h.AcademicYearId)))
+                .ToList();
             decimal totalDue = 0m;
 
             foreach (var history in histories)
@@ -1113,7 +1112,6 @@ public class StudentService : IStudentService
         student.GuardianGroupId,
         student.IsStaffChild,
         student.OwesAdmissionFee,
-        student.SkipsGrade6RegistrationArrear,
         student.EnrollmentDate,
         student.IsActive,
         DeactivationReason = student.DeactivationReason.ToString(),

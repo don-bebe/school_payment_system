@@ -125,16 +125,72 @@ public class EligibleItemsService : IEligibleItemsService
                         reportBookSetting.Amount, null, null, IsCompulsory: false, AlreadyPaid: false));
             }
 
-            // 5. Registration fee (Grade 6 & 7 only)
-            var registrationSetting = await _db.RegistrationFeeSetting.AsNoTracking()
-                .FirstOrDefaultAsync(r => r.AcademicYearId == academicYearId);
-
-            if (registrationSetting is not null &&
-                (gradeLevel == Grade6Level || gradeLevel == Grade7Level))
+            // Grade 6 students may pay the next year's Grade 7 exam fees in their
+            // final term. The target year is stored with each payment breakdown.
+            int? feeTargetYearId = null;
+            string? feeTargetYearName = null;
+            if (gradeLevel == Grade7Level)
             {
-                await AddRegistrationFeeItemAsync(items, studentId, gradeLevel,
-                    academicYearId, termId, registrationSetting.Amount,
-                    student.SkipsGrade6RegistrationArrear);
+                feeTargetYearId = academicYearId;
+                feeTargetYearName = await _db.AcademicYear
+                    .Where(y => y.Id == academicYearId)
+                    .Select(y => y.Name)
+                    .FirstOrDefaultAsync();
+            }
+            else if (gradeLevel == Grade6Level)
+            {
+                var lastTermNumber = await _db.Term.AsNoTracking()
+                    .Where(t => t.AcademicYearId == academicYearId)
+                    .MaxAsync(t => (int?)t.TermNumber);
+                if (lastTermNumber == term.TermNumber)
+                {
+                    var currentYear = await _db.AcademicYear.AsNoTracking()
+                        .Where(y => y.Id == academicYearId)
+                        .Select(y => new { y.Year })
+                        .FirstOrDefaultAsync();
+                    if (currentYear is not null)
+                    {
+                        var nextYear = await _db.AcademicYear.AsNoTracking()
+                            .Where(y => y.Year > currentYear.Year)
+                            .OrderBy(y => y.Year)
+                            .Select(y => new { y.Id, y.Name })
+                            .FirstOrDefaultAsync();
+                        feeTargetYearId = nextYear?.Id;
+                        feeTargetYearName = nextYear?.Name;
+                    }
+                }
+            }
+
+            var registrationSetting = feeTargetYearId.HasValue
+                ? await _db.RegistrationFeeSetting.AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.AcademicYearId == feeTargetYearId.Value)
+                : null;
+
+            if (registrationSetting is not null && feeTargetYearId.HasValue)
+            {
+                var legacyPaid = await _db.RegistrationFeePayment
+                    .Where(r => r.StudentId == studentId && r.Payment.Status == PaymentStatus.Completed)
+                    .SumAsync(r => (decimal?)r.AmountPaid) ?? 0m;
+                var splitFeePaid = await _db.PaymentBreakdown
+                    .Where(pb => pb.Payment.StudentId == studentId
+                              && pb.Payment.Status == PaymentStatus.Completed
+                              && (pb.FeeAcademicYearId == feeTargetYearId
+                                  || (!pb.FeeAcademicYearId.HasValue && pb.Payment.AcademicYearId == feeTargetYearId))
+                              && (pb.ItemType == PaymentItemType.ZimsecFee || pb.ItemType == PaymentItemType.CenterFee))
+                    .SumAsync(pb => (decimal?)pb.AmountPaid) ?? 0m;
+                var totalPaid = legacyPaid + splitFeePaid;
+                var zimsecRemaining = Math.Max(0m, registrationSetting.Amount - totalPaid);
+                var combinedRemaining = Math.Max(0m, registrationSetting.Amount + registrationSetting.CenterAmount - totalPaid);
+                var centerRemaining = Math.Max(0m, combinedRemaining - zimsecRemaining);
+
+                if (zimsecRemaining > 0.001m)
+                    items.Add(new EligibleItemDto(PaymentItemType.ZimsecFee,
+                        feeTargetYearId == academicYearId ? "ZIMSEC Fee" : $"ZIMSEC Fee — {feeTargetYearName}",
+                        zimsecRemaining, null, null, false, false, feeTargetYearId));
+                if (centerRemaining > 0.001m)
+                    items.Add(new EligibleItemDto(PaymentItemType.CenterFee,
+                        feeTargetYearId == academicYearId ? "Center Fee" : $"Center Fee — {feeTargetYearName}",
+                        centerRemaining, null, null, false, false, feeTargetYearId));
             }
 
             // 6. Transport — optional, one item per unpaid term month
@@ -171,21 +227,17 @@ public class EligibleItemsService : IEligibleItemsService
                 }
             }
 
-            // 7. Project fee — Grade 6 and Grade 7
-            //    A student may start paying the project fee in Grade 6 and finish
-            //    in Grade 7 (or pay it all at once in either year).
-            //    We track the total paid across ALL academic years so a partial
-            //    payment in Grade 6 reduces what is shown in Grade 7.
+            // 7. Project fee — payable in Grade 7 only. Existing Grade 6 payments
+            // remain credited toward the Grade 7 balance.
             var projectSetting = await _db.ProjectFeeSetting.AsNoTracking()
                 .FirstOrDefaultAsync(p => p.AcademicYearId == academicYearId);
 
-            if (projectSetting is not null &&
-                (gradeLevel == Grade6Level || gradeLevel == Grade7Level))
+            if (projectSetting is not null && gradeLevel == Grade7Level)
             {
                 // Sum all project fee payments this student has ever made across
                 // any academic year — so a Grade 6 partial payment is respected in Grade 7.
                 decimal totalProjectPaid = await _db.ProjectFeePayment
-                    .Where(p => p.StudentId == studentId)
+                    .Where(p => p.StudentId == studentId && p.Payment.Status == PaymentStatus.Completed)
                     .SumAsync(p => (decimal?)p.AmountPaid) ?? 0m;
 
                 decimal projectRemaining = projectSetting.Amount - totalProjectPaid;
@@ -210,15 +262,18 @@ public class EligibleItemsService : IEligibleItemsService
 
             foreach (var fee in customFees)
             {
-                bool alreadyPaid = await _db.PaymentBreakdown.AnyAsync(pb =>
+                decimal totalPaid = await _db.PaymentBreakdown
+                    .Where(pb =>
                     pb.Payment.StudentId == studentId
                     && pb.Payment.TermId == termId
                     && pb.Payment.Status == PaymentStatus.Completed
                     && pb.ItemType == PaymentItemType.CustomFee
-                    && pb.CustomFeeId == fee.Id);
-                if (!alreadyPaid)
+                    && pb.CustomFeeId == fee.Id)
+                    .SumAsync(pb => (decimal?)pb.AmountPaid) ?? 0m;
+                var remaining = Math.Max(0m, fee.Amount - totalPaid);
+                if (remaining > 0.001m)
                     items.Add(new EligibleItemDto(PaymentItemType.CustomFee, fee.Name,
-                        fee.Amount, fee.Id, null, IsCompulsory: false, AlreadyPaid: false));
+                        remaining, fee.Id, null, IsCompulsory: false, AlreadyPaid: false));
             }
 
             var graduationFee = await _db.GraduationFeeSetting.AsNoTracking()
@@ -331,50 +386,6 @@ public class EligibleItemsService : IEligibleItemsService
         return new EligibleItemsResponse(studentId,
             $"{student.FirstName} {student.Surname}",
             gradeHistory.Grade.Name, items, 0m, []);
-    }
-
-    // ── Registration fee arrear carry-forward logic ───────────────────────────
-    private async Task AddRegistrationFeeItemAsync(
-        List<EligibleItemDto> items, int studentId, int gradeLevel,
-        int academicYearId, int termId, decimal amount, bool skipsGrade6Arrear)
-    {
-        if (gradeLevel == Grade6Level)
-        {
-            decimal totalPaidAmount = await _db.RegistrationFeePayment
-                .Where(r => r.StudentId == studentId && r.AcademicYearId == academicYearId)
-                .SumAsync(r => (decimal?)r.AmountPaid) ?? 0m;
-            decimal remaining = amount - totalPaidAmount;
-            if (remaining > 0.001m)
-                items.Add(new EligibleItemDto(PaymentItemType.RegistrationFee,
-                    "Registration Fee (Exam)", remaining, null, null, false, false));
-        }
-        else // Grade 7
-        {
-            // Calculate total already paid and determine the full amount owed.
-            // A Grade 7 student owes: amount (Grade 7 fee) + optionally amount (Grade 6 arrear).
-            // We use the sum-of-payments approach rather than record count so that
-            // partial payments across multiple transactions are handled correctly.
-            decimal totalPaidAmount = await _db.RegistrationFeePayment
-                .Where(r => r.StudentId == studentId)
-                .SumAsync(r => (decimal?)r.AmountPaid) ?? 0m;
-
-            // Determine whether the Grade 6 arrear applies:
-            // it applies only if nothing has been paid yet AND the student didn't skip Grade 6.
-            bool hasGrade6Arrear = totalPaidAmount == 0 && !skipsGrade6Arrear;
-            decimal fullAmount   = skipsGrade6Arrear ? amount : amount * 2;  // always 2x unless skipping
-            decimal remaining    = fullAmount - totalPaidAmount;
-
-            if (remaining > 0.001m)
-            {
-                string label = hasGrade6Arrear
-                    ? "Registration Fee (Exam — includes Grade 6 arrear)"
-                    : totalPaidAmount > 0
-                        ? "Registration Fee (Exam — balance remaining)"
-                        : "Registration Fee (Exam)";
-                items.Add(new EligibleItemDto(PaymentItemType.RegistrationFee,
-                    label, remaining, null, null, false, false));
-            }
-        }
     }
 
     // ── Tuition arrears computation ───────────────────────────────────────────

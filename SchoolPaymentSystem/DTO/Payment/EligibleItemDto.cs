@@ -40,7 +40,10 @@ public record EligibleItemDto(
     /// Whether this item has already been paid for this period.
     /// Used to grey-out items in the UI that are already fully settled.
     /// </summary>
-    bool AlreadyPaid
+    bool AlreadyPaid,
+
+    /// <summary>Target academic year for fees paid in advance.</summary>
+    int? TargetAcademicYearId = null
 );
 
 /// <summary>

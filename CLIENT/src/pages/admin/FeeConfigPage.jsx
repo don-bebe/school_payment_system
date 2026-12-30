@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faIdCard, faBook, faDoorOpen, faBus, faFlask,
+  faBook, faDoorOpen, faBus, faFlask,
   faShirt, faPlaneUp, faCheck, faTrash, faPen, faPlus, faCalendarDays,
   faCalendarPlus, faToggleOn, faToggleOff,
 } from '@fortawesome/free-solid-svg-icons';
@@ -78,6 +78,202 @@ function AmountSettingCard({ icon, title, subtitle, yearId, getter, setter, fiel
         <p className="text-xs text-emerald-600 mt-2">
           ✓ Currently: {formatCurrency(current[fieldKey] ?? current.amount ?? current.monthlyAmount ?? 0)}
         </p>
+      )}
+    </Card>
+  );
+}
+
+export function RegistrationFeeCard({ yearId }) {
+  const toast = useToast();
+  const [years, setYears] = useState([]);
+  const [settingYearId, setSettingYearId] = useState(yearId ? String(yearId) : '');
+  const [zimsecAmount, setZimsecAmount] = useState('');
+  const [centerAmount, setCenterAmount] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    academicApi.getYears()
+      .then(response => setYears(response?.data?.data ?? response?.data ?? []))
+      .catch(() => setYears([]));
+  }, []);
+
+  useEffect(() => {
+    if (yearId) setSettingYearId(String(yearId));
+  }, [yearId]);
+
+  const load = useCallback(async () => {
+    if (!settingYearId) return;
+    try {
+      const response = await feesApi.getRegistration(settingYearId);
+      const setting = response?.data?.data ?? response?.data;
+      setZimsecAmount(String(setting.amount ?? ''));
+      setCenterAmount(String(setting.centerAmount ?? ''));
+    } catch (error) {
+      if (error?.response?.status === 404) {
+        setZimsecAmount('');
+        setCenterAmount('');
+      } else {
+        toast.error(error?.response?.data?.message ?? 'Could not load Grade 7 exam fees.');
+      }
+    }
+  }, [settingYearId, toast]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const save = async () => {
+    const zimsec = Number(zimsecAmount);
+    const center = Number(centerAmount);
+    if (!Number.isFinite(zimsec) || zimsec < 0 || !Number.isFinite(center) || center < 0) {
+      toast.error('Enter valid non-negative amounts for both fees.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await feesApi.setRegistration({ academicYearId: Number(settingYearId), amount: zimsec, centerAmount: center });
+      toast.success('Grade 7 exam fees saved.');
+      await load();
+    } catch (error) {
+      toast.error(error?.response?.data?.message ?? 'Failed to save Grade 7 exam fees.');
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <Card>
+      <CardHeader title="Grade 7 Exam Fees" subtitle="ZIMSEC and Center fees are charged only in Grade 7. Previous registration payments apply to ZIMSEC first, then Center." />
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-3xl">
+        <FormField label="Academic year">
+          <Select options={years.map(year => ({ value: year.id, label: year.name }))} value={settingYearId} onChange={event => setSettingYearId(event.target.value)} placeholder="Select year" />
+        </FormField>
+        <FormField label="ZIMSEC Fee (USD)">
+          <Input type="number" min="0" step="0.01" value={zimsecAmount} onChange={event => setZimsecAmount(event.target.value)} placeholder="0.00" />
+        </FormField>
+        <FormField label="Center Fee (USD)">
+          <Input type="number" min="0" step="0.01" value={centerAmount} onChange={event => setCenterAmount(event.target.value)} placeholder="0.00" />
+        </FormField>
+      </div>
+      <Button className="mt-3" size="sm" icon={faCheck} loading={saving} onClick={save} disabled={!settingYearId}>Save Exam Fees</Button>
+    </Card>
+  );
+}
+
+export function TermCustomFeesCard({ terms }) {
+  const toast = useToast();
+  const [termId, setTermId] = useState('');
+  const [gradeId, setGradeId] = useState('');
+  const [termFees, setTermFees] = useState([]);
+  const [customFees, setCustomFees] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ name: '', amount: '' });
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!termId && terms.length) setTermId(String(terms[0].id));
+  }, [terms, termId]);
+
+  useEffect(() => {
+    if (!termId) { setTermFees([]); setGradeId(''); return; }
+    academicApi.getTermFees(termId)
+      .then(response => {
+        const fees = response?.data?.data ?? response?.data ?? [];
+        setTermFees(fees);
+        setGradeId(current => fees.some(fee => String(fee.gradeId) === current)
+          ? current
+          : String(fees[0]?.gradeId ?? ''));
+      })
+      .catch(() => { setTermFees([]); setGradeId(''); });
+  }, [termId]);
+
+  const selectedTermFee = termFees.find(fee => String(fee.gradeId) === gradeId);
+  const loadCustomFees = useCallback(async () => {
+    if (!selectedTermFee) { setCustomFees([]); return; }
+    try {
+      const response = await feesApi.getCustomFees(selectedTermFee.id);
+      setCustomFees(response?.data?.data ?? response?.data ?? []);
+    } catch { setCustomFees([]); }
+  }, [selectedTermFee]);
+
+  useEffect(() => { loadCustomFees(); }, [loadCustomFees]);
+
+  const addFee = async () => {
+    const amount = Number(form.amount);
+    if (!selectedTermFee) { toast.error('Select a term and grade with a configured tuition fee first.'); return; }
+    if (!form.name.trim()) { toast.error('Enter a fee name.'); return; }
+    if (!Number.isFinite(amount) || amount <= 0) { toast.error('Enter an amount greater than zero.'); return; }
+    setSaving(true);
+    try {
+      await feesApi.createCustomFee({
+        termFeeId: selectedTermFee.id,
+        name: form.name.trim(),
+        amount,
+        applicableTermMonthIds: [],
+      });
+      toast.success('Optional term fee added.');
+      setForm({ name: '', amount: '' });
+      setShowForm(false);
+      await loadCustomFees();
+    } catch (error) {
+      toast.error(error?.response?.data?.message ?? 'Failed to add optional fee.');
+    } finally { setSaving(false); }
+  };
+
+  const toggleFee = async fee => {
+    try {
+      await feesApi.updateCustomFee(fee.id, {
+        name: fee.name,
+        amount: fee.amount,
+        applicableTermMonthIds: fee.applicableTermMonthIds ?? [],
+        isActive: !fee.isActive,
+      });
+      await loadCustomFees();
+    } catch (error) {
+      toast.error(error?.response?.data?.message ?? 'Failed to update optional fee.');
+    }
+  };
+
+  const availableGrades = [...new Map(termFees.map(fee => [fee.gradeId, fee.gradeName])).entries()];
+
+  return (
+    <Card>
+      <CardHeader title="Optional Term Fees" subtitle="Add an optional fee for one grade in a selected term." />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+        <FormField label="Term">
+          <Select options={terms.map(term => ({ value: term.id, label: term.name }))} value={termId} onChange={event => setTermId(event.target.value)} placeholder="Select term" />
+        </FormField>
+        <FormField label="Grade">
+          <Select options={availableGrades.map(([id, name]) => ({ value: id, label: name }))} value={gradeId} onChange={event => setGradeId(event.target.value)} placeholder="Select grade" />
+        </FormField>
+      </div>
+
+      <div className="mt-4 space-y-2">
+        {customFees.map(fee => (
+          <div key={fee.id} className={`flex items-center gap-3 border rounded-md px-3 py-2 ${fee.isActive ? 'border-slate-200' : 'border-slate-100 opacity-60'}`}>
+            <span className="flex-1 text-sm font-medium text-slate-800">{fee.name}</span>
+            <span className="text-sm tabular-nums text-slate-600">{formatCurrency(fee.amount)}</span>
+            <button type="button" onClick={() => toggleFee(fee)} className="text-xs text-blue-600 hover:text-blue-800">
+              {fee.isActive ? 'Disable' : 'Enable'}
+            </button>
+          </div>
+        ))}
+        {!selectedTermFee && <p className="text-sm text-slate-400">No tuition fee is configured for this term and grade.</p>}
+      </div>
+
+      {showForm ? (
+        <div className="mt-4 border-t border-slate-100 pt-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+            <FormField label="Fee name">
+              <Input value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} placeholder="e.g. Computer Lab Fee" />
+            </FormField>
+            <FormField label="Amount (USD)">
+              <Input type="number" min="0.01" step="0.01" value={form.amount} onChange={event => setForm(current => ({ ...current, amount: event.target.value }))} placeholder="0.00" />
+            </FormField>
+          </div>
+          <div className="flex gap-2 mt-3">
+            <Button size="sm" icon={faCheck} loading={saving} onClick={addFee}>Save Fee</Button>
+            <Button size="sm" variant="secondary" onClick={() => setShowForm(false)}>Cancel</Button>
+          </div>
+        </div>
+      ) : (
+        <Button className="mt-4" size="sm" icon={faPlus} onClick={() => setShowForm(true)} disabled={!selectedTermFee}>Add Optional Fee</Button>
       )}
     </Card>
   );
@@ -926,11 +1122,7 @@ export default function FeeConfigPage() {
 
       {yearId && (
         <div className="space-y-4">
-          <AmountSettingCard
-            icon={faIdCard} title="Registration Fee"
-            subtitle="Grade 6 (once/year) and Grade 7 (Terms 1 & 2 only)"
-            yearId={yearId} getter={feesApi.getRegistration} setter={feesApi.setRegistration}
-          />
+          <RegistrationFeeCard yearId={yearId} />
           <AmountSettingCard
             icon={faBook} title="Report Book Fee"
             subtitle="Compulsory for new enrolments; students can buy replacements"
@@ -949,9 +1141,10 @@ export default function FeeConfigPage() {
           />
           <AmountSettingCard
             icon={faFlask} title="Project Fee"
-            subtitle="Grade 6 &amp; 7 — students may start paying in Grade 6 and complete in Grade 7"
+            subtitle="Payable in Grade 7 only"
             yearId={yearId} getter={feesApi.getProject} setter={feesApi.setProject}
           />
+          <TermCustomFeesCard terms={terms} />
           <GraduationFeeCard yearId={yearId} grades={grades} />
           <UniformItemsCard />
           <TripsCard terms={terms} />

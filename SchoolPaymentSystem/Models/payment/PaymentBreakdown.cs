@@ -24,6 +24,9 @@ public class PaymentBreakdown
     /// </summary>
     public int?    CustomFeeId { get; set; }
 
+    /// <summary>Academic year the fee applies to, which may differ from the payment year for advance fee payments.</summary>
+    public int?    FeeAcademicYearId { get; set; }
+
     /// <summary>
     /// Human-readable label for this line on the receipt.
     /// For Tuition/SportsLevy: populated from TermMonth.MonthName.

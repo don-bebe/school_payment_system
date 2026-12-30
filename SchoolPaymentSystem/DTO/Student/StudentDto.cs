@@ -21,7 +21,6 @@ public record StudentDto(
     bool      IsStaffChild,
     int?      GuardianGroupId,
     bool      OwesAdmissionFee,      // true = student still owes admission fee
-    bool      SkipsGrade6RegistrationArrear, // true = enrolled at Grade 7, never owed Grade 6 reg fee
     string    DeactivationReason,    // "None" | "Transferred" | "Deceased" | "Graduated"
     string?   DeactivationNotes,
     DateTime? DeactivatedAt,

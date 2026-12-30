@@ -12,7 +12,6 @@ public record UpdateStudentRequest(
     bool     IsStaffChild    = false,
     int?     GuardianGroupId = null,
     bool     OwesAdmissionFee = false,
-    bool     SkipsGrade6RegistrationArrear = false,
     /// <summary>
     /// Optional: supply both GradeId and AcademicYearId to correct a student's
     /// grade placement. If the student already has a history record for the given

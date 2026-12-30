@@ -426,6 +426,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(r => r.AcademicYearId).IsUnique();
             e.Property(r => r.Amount).HasColumnType("decimal(18,2)");
+            e.Property(r => r.CenterAmount).HasColumnType("decimal(18,2)");
         });
 
         builder.Entity<GraduationFeeSetting>(e =>

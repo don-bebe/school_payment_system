@@ -167,6 +167,8 @@ public class ReportService : IReportService
                 "SportsLevy"       => "Sports Levy",
                 "CustomFee"        => "Custom Fee",
                 "RegistrationFee"  => "Registration Fee",
+                "ZimsecFee"        => "ZIMSEC Fee",
+                "CenterFee"        => "Center Fee",
                 "ReportBook"       => "Report Book",
                 "AdmissionFee"     => "Admission Fee",
                 "Uniform"          => "Uniform",
@@ -178,10 +180,19 @@ public class ReportService : IReportService
             };
 
             feeTypeBreakdown = breakdownRows
-                .GroupBy(pb => new { FeeType = pb.ItemType.ToString(), pb.Payment.Currency })
+                .GroupBy(pb => new
+                {
+                    FeeType = pb.ItemType.ToString(),
+                    Label = pb.ItemType == PaymentItemType.CustomFee
+                        ? pb.Label
+                        : FeeLabel(pb.ItemType.ToString()),
+                    pb.Payment.Currency
+                })
                 .Select(g => new FeeTypeBreakdownDto(
-                    FeeType:  g.Key.FeeType,
-                    Label:    FeeLabel(g.Key.FeeType),
+                    FeeType:  g.Key.FeeType == nameof(PaymentItemType.CustomFee)
+                        ? $"{g.Key.FeeType}:{g.Key.Label}"
+                        : g.Key.FeeType,
+                    Label:    g.Key.Label,
                     Currency: g.Key.Currency,
                     // PaymentBreakdown.AmountPaid is ALWAYS stored in USD — the orchestrator
                     // converts ZIG → USD before allocating, so every breakdown line is USD.
@@ -521,6 +532,8 @@ public class ReportService : IReportService
         SchoolPaymentSystem.Models.payment.PaymentItemType.Tuition         => "Tuition Fee",
         SchoolPaymentSystem.Models.payment.PaymentItemType.SportsLevy      => "Sports Levy",
         SchoolPaymentSystem.Models.payment.PaymentItemType.RegistrationFee => "Registration Fee (Exam)",
+        SchoolPaymentSystem.Models.payment.PaymentItemType.ZimsecFee       => "ZIMSEC Fee",
+        SchoolPaymentSystem.Models.payment.PaymentItemType.CenterFee       => "Center Fee",
         SchoolPaymentSystem.Models.payment.PaymentItemType.ReportBook      => "Report Book",
         SchoolPaymentSystem.Models.payment.PaymentItemType.AdmissionFee    => "Admission Fee",
         SchoolPaymentSystem.Models.payment.PaymentItemType.Transport       => "Transport Fee",

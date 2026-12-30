@@ -26,12 +26,6 @@ public record CreateStudentRequest(
     /// Set true when the student owes an admission fee at enrolment.
     /// Leave false for bulk-enrolled existing students.
     /// </summary>
-    bool     OwesAdmissionFee = false,
+    bool     OwesAdmissionFee = false
 
-    /// <summary>
-    /// Set true when the student is enrolled directly into Grade 7 (or higher),
-    /// having never attended Grade 6 at this school. This prevents their first
-    /// Grade 7 registration fee from being doubled as if they had a Grade 6 arrear.
-    /// </summary>
-    bool     SkipsGrade6RegistrationArrear = false
 );

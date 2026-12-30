@@ -6,12 +6,14 @@ public record RegistrationFeeSettingDto(
     int     Id,
     int     AcademicYearId,
     string  AcademicYearName,
-    decimal Amount
+    decimal Amount,
+    decimal CenterAmount = 0
 );
 
 public record SetRegistrationFeeRequest(
     int     AcademicYearId,
-    decimal Amount
+    decimal Amount,
+    decimal CenterAmount = 0
 );
 
 // ── Report Book ───────────────────────────────────────────────────────────────

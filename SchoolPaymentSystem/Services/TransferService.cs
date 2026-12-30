@@ -23,6 +23,8 @@ namespace SchoolPaymentSystem.Services;
 /// </summary>
 public class TransferService : ITransferService
 {
+    private const int Grade7Level = 8;
+
     private readonly ApplicationDbContext _db;
     private readonly ICurrentUser         _currentUser;
     private readonly IAuditService        _audit;
@@ -34,6 +36,8 @@ public class TransferService : ITransferService
         PaymentItemType.Trip,
         PaymentItemType.ProjectFee,
         PaymentItemType.RegistrationFee,
+        PaymentItemType.ZimsecFee,
+        PaymentItemType.CenterFee,
         PaymentItemType.ReportBook,
         PaymentItemType.SportsLevy,
         PaymentItemType.CustomFee,
@@ -49,6 +53,8 @@ public class TransferService : ITransferService
         PaymentItemType.Trip,
         PaymentItemType.ProjectFee,
         PaymentItemType.RegistrationFee,
+        PaymentItemType.ZimsecFee,
+        PaymentItemType.CenterFee,
         PaymentItemType.ReportBook,
         PaymentItemType.SportsLevy,
         PaymentItemType.CustomFee,
@@ -127,6 +133,16 @@ public class TransferService : ITransferService
 
         if (!TransferableTargets.Contains(request.TargetItemType))
             throw new ValidationException("targetItemType", $"{request.TargetItemType} cannot receive transferred credit.");
+
+        if (request.TargetItemType is PaymentItemType.ZimsecFee or PaymentItemType.CenterFee)
+        {
+            var gradeLevel = await _db.StudentGradeHistory
+                .Where(h => h.StudentId == request.StudentId && h.AcademicYearId == request.AcademicYearId)
+                .Select(h => (int?)h.Grade.Level)
+                .FirstOrDefaultAsync();
+            if (gradeLevel != Grade7Level)
+                throw new BusinessRuleException("ZIMSEC and Center fees can only receive credit for Grade 7 students.");
+        }
 
         if (request.SourceItemType == request.TargetItemType
             && request.SourceReferenceId == request.TargetReferenceId
